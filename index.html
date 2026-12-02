@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="ca">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Camins de ferro · deiyx.cat</title>
+  <meta name="description" content="La història del ferrocarril a Catalunya, any a any: com va créixer la xarxa des del 1848 i de quina companyia era cada línia fins a RENFE i FGC.">
+  <link rel="icon" type="image/svg+xml" href="favicon.svg">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Inter:wght@400;500;600&display=swap">
+  <link rel="stylesheet" href="ferrocarril.css">
+</head>
+<body>
+  <div class="app">
+    <aside class="side">
+      <header>
+        <a class="back" href="/">← deiyx.cat</a>
+        <h1>Camins <span>de ferro</span></h1>
+        <p class="sub">La xarxa ferroviària de Catalunya, any a any, i de qui era cada línia fins a RENFE i FGC.</p>
+      </header>
+
+      <section class="year-box" aria-label="Any">
+        <div class="year-row">
+          <output id="year" class="year">1848</output>
+          <div class="totals" id="totals"></div>
+        </div>
+        <p class="event" id="event" aria-live="polite"></p>
+      </section>
+
+      <section class="info" id="info" hidden></section>
+
+      <section class="legend-box">
+        <h2>Companyies</h2>
+        <ul class="legend" id="legend"></ul>
+        <label class="check"><input type="checkbox" id="show-closed"> Mostra les línies ja tancades</label>
+      </section>
+
+      <footer class="foot">
+        <p>Dates d'obertura i tancament per trams i propietaris successius, a partir de fonts públiques (Viquipèdia, Trenscat i altres). Esquema aproximat: les línies van recte entre estacions principals.</p>
+        <p><a href="/">deiyx.cat</a> · <a href="#" id="sources-link">Fonts</a></p>
+      </footer>
+    </aside>
+
+    <main class="stage">
+      <svg id="map" role="img" aria-label="Mapa de la xarxa ferroviària de Catalunya"></svg>
+      <div class="zoom" role="group" aria-label="Zoom">
+        <button type="button" data-z="in" aria-label="Apropa">+</button>
+        <button type="button" data-z="out" aria-label="Allunya">−</button>
+        <button type="button" data-z="home" aria-label="Tota Catalunya"><svg viewBox="0 0 16 16"><path d="M2.5 7.5L8 3l5.5 4.5M4 6.5V13h8V6.5"/></svg></button>
+      </div>
+      <div class="timeline">
+        <button type="button" id="play" class="play" aria-label="Reprodueix"><svg viewBox="0 0 16 16" aria-hidden="true"><path id="play-icon" d="M4 2.5v11l9-5.5z"/></svg></button>
+        <div class="slider-wrap">
+          <input type="range" id="slider" min="1848" max="1980" step="1" value="1848" aria-label="Any">
+          <div class="ticks" id="ticks" aria-hidden="true"></div>
+        </div>
+      </div>
+      <div class="tip" id="tip" hidden></div>
+    </main>
+  </div>
+
+  <dialog id="sources" class="sources">
+    <h2>Fonts</h2>
+    <ul id="sources-list"></ul>
+    <button type="button" id="sources-close">Tanca</button>
+  </dialog>
+
+  <script src="base.js"></script>
+  <script src="data.js"></script>
+  <script src="ferrocarril.js"></script>
+</body>
+</html>

@@ -1,0 +1,288 @@
+// Camins de ferro: the railway network of Catalonia year by year, coloured by the company that owned each section.
+// Data: window.BASE (outline, projection; base.js) and window.RAIL (companies, stations, sections, events; data.js).
+(function () {
+  'use strict';
+  var B = window.BASE, R = window.RAIL;
+  var NS = 'http://www.w3.org/2000/svg';
+  var $ = function (id) { return document.getElementById(id); };
+  var svg = $('map'), slider = $('slider');
+  var MIN = 1848, MAX = 1980;
+
+  // ---------- projection ----------
+  var proj = function (lat, lon) { return [(lon - B.proj.lon0) * B.proj.k * B.proj.c, (B.proj.lat1 - lat) * B.proj.k]; };
+
+  // ---------- companies: colours ----------
+  // known companies get a fixed colour; the rest take the next colour of a palette
+  var FIXED = { renfe: '#6b2d84', fgc: '#f26722', mza: '#c8102e', norte: '#1f8a4c', tbf: '#1f5fbf', efe: '#7a6a58', feve: '#9a8f2a', cgfc: '#0f7d6e', fsb: '#3d57a8', fcc: '#4aa3df' };
+  var PALETTE = ['#d98b00', '#8c4fb5', '#c2417a', '#5b7a1a', '#b5583a', '#9b6b2f', '#e0b100', '#6d6f8a', '#a6762b', '#7d3c98', '#b0306a', '#8a9a2a', '#d4704a', '#2f9e5a'];
+  var comp = {}, pi = 0;
+  (R.companies || []).forEach(function (c) {
+    var k = c.id.toLowerCase();
+    c.color = FIXED[k] || (/renfe/.test(k) ? FIXED.renfe : /fgc|generalitat/.test(k) ? FIXED.fgc : /mza/.test(k) ? FIXED.mza : /norte/.test(k) ? FIXED.norte : PALETTE[pi++ % PALETTE.length]);
+    comp[c.id] = c;
+  });
+  var stn = {};
+  (R.stations || []).forEach(function (s) { s.xy = proj(s.lat, s.lon); stn[s.id] = s; });
+
+  var ownerAt = function (sec, y) {
+    for (var i = 0; i < sec.owners.length; i++) {
+      var o = sec.owners[i];
+      if (y >= o.from && (o.to == null || y < o.to)) return o.company;
+    }
+    return sec.owners.length ? sec.owners[sec.owners.length - 1].company : null;
+  };
+  var hav = function (a, b) {
+    var r = Math.PI / 180, dLat = (b.lat - a.lat) * r, dLon = (b.lon - a.lon) * r;
+    var h = Math.sin(dLat / 2) * Math.sin(dLat / 2) + Math.cos(a.lat * r) * Math.cos(b.lat * r) * Math.sin(dLon / 2) * Math.sin(dLon / 2);
+    return 12742 * Math.asin(Math.sqrt(h));
+  };
+
+  // ---------- map layers ----------
+  var el = function (name, attrs, parent) {
+    var e = document.createElementNS(NS, name);
+    for (var k in attrs) e.setAttribute(k, attrs[k]);
+    if (parent) parent.appendChild(e);
+    return e;
+  };
+  var world = el('g', {}, svg);
+  el('path', { d: B.land, class: 'land' }, world);
+  el('path', { d: B.border, class: 'border' }, world);
+  var gSec = el('g', {}, world), gHit = el('g', {}, world), gStn = el('g', {}, world), gLbl = el('g', {}, world);
+
+  var sections = (R.sections || []).filter(function (s) { return s.stations.every(function (id) { return stn[id]; }); });
+  sections.forEach(function (s) {
+    var pts = s.stations.map(function (id) { return stn[id].xy; });
+    s.d = 'M' + pts.map(function (p) { return p[0].toFixed(1) + ' ' + p[1].toFixed(1); }).join('L');
+    s.km = 0;
+    for (var i = 1; i < s.stations.length; i++) s.km += hav(stn[s.stations[i - 1]], stn[s.stations[i]]);
+    s.len = 0;
+    for (var j = 1; j < pts.length; j++) s.len += Math.hypot(pts[j][0] - pts[j - 1][0], pts[j][1] - pts[j - 1][1]);
+    s.el = el('path', { d: s.d, class: 'sec' }, gSec);
+    s.el.style.setProperty('--len', s.len.toFixed(0));
+    s.hit = el('path', { d: s.d, class: 'hit' }, gHit);
+    s.hit.addEventListener('mouseenter', function (e) { hover(s, e); });
+    s.hit.addEventListener('mousemove', function (e) { hover(s, e); });
+    s.hit.addEventListener('mouseleave', function () { $('tip').hidden = true; });
+    s.hit.addEventListener('click', function (e) { e.stopPropagation(); select(s); });
+  });
+
+  // station importance: how many sections end there over the whole history
+  var deg = {};
+  sections.forEach(function (s) {
+    s.stations.forEach(function (id, i) { deg[id] = (deg[id] || 0) + (i === 0 || i === s.stations.length - 1 ? 2 : 1); });
+  });
+  var L1 = ['barcelona-franca', 'lleida', 'girona', 'tarragona', 'reus', 'manresa', 'vic', 'figueres', 'tortosa', 'ripoll', 'puigcerda', 'igualada', 'olot', 'la-pobla-de-segur', 'portbou', 'mora-la-nova', 'cervera', 'palamos'];
+  var L2 = ['mataro', 'sabadell', 'terrassa', 'granollers', 'vilanova', 'valls', 'vilafranca', 'martorell', 'berga', 'balaguer', 'sant-feliu-de-guixols', 'banyoles', 'blanes', 'macanet-massanes', 'sant-vicenc-de-calders', 'montblanc', 'salou', 'la-cava', 'amposta', 'sant-joan-de-les-abadesses', 'guardiola-de-bergueda', 'caldes-de-montbui', 'suria', 'mollerussa', 'tarrega', 'flix', 'ulldecona', 'la-tor-de-querol', 'sarria', 'sant-cugat'];
+  var LEVEL = {};
+  L1.forEach(function (id) { LEVEL[id] = 1; });
+  L2.forEach(function (id) { LEVEL[id] = 2; });
+  var SHORT = { 'barcelona-franca': 'Barcelona' }; // at the scale of the whole country, one Barcelona
+  var stnEls = {};
+  Object.keys(deg).forEach(function (id) {
+    var s = stn[id];
+    var lv = LEVEL[id] || 3, big = lv === 1;
+    stnEls[id] = {
+      lv: lv,
+      dot: el('circle', { cx: s.xy[0], cy: s.xy[1], class: 'stn' }, gStn),
+      lbl: el('text', { x: s.xy[0] + 5, y: s.xy[1] - 4, class: 'lbl' + (big ? ' big' : '') }, gLbl),
+      big: big,
+    };
+    stnEls[id].lbl.textContent = s.name;
+  });
+
+  // ---------- view: pan and zoom (viewBox) ----------
+  // room below for the timeline bar that floats over the bottom of the map
+  var home = { x: -10, y: -10, w: B.w + 20, h: B.h + 20 + B.h * 0.14 }, vb = Object.assign({}, home);
+  var fit = function () {
+    var r = svg.getBoundingClientRect();
+    if (!r.width || !r.height) return;
+    // keep the aspect of the element: widen the box on the short side
+    var a = r.width / r.height, b = vb.w / vb.h;
+    if (a > b) { var nw = vb.h * a; vb.x -= (nw - vb.w) / 2; vb.w = nw; } else { var nh = vb.w / a; vb.y -= (nh - vb.h) / 2; vb.h = nh; }
+  };
+  var scale = function () { var r = svg.getBoundingClientRect(); return r.width / vb.w; }; // px per map unit
+  var apply = function () {
+    svg.setAttribute('viewBox', vb.x + ' ' + vb.y + ' ' + vb.w + ' ' + vb.h);
+    var k = scale(), z = 1 / k; // one screen pixel in map units
+    gSec.querySelectorAll('.sec').forEach(function (p) { p.style.strokeWidth = (Math.min(7, Math.max(3.6, 3.6 * Math.sqrt(k))) * z).toFixed(3); });
+    gHit.querySelectorAll('.hit').forEach(function (p) { p.style.strokeWidth = (14 * z).toFixed(3); });
+    var maxLv = k > 5 ? 3 : k > 1.9 ? 2 : 1, fs = 12 * z;
+    Object.keys(stnEls).forEach(function (id) {
+      var e = stnEls[id], s = stn[id];
+      e.dot.setAttribute('r', (e.big ? 4 : 2.8) * z);
+      e.dot.style.display = e.on && (e.lv <= maxLv || maxLv > 1) ? '' : 'none';
+      e.dot.style.strokeWidth = 1.2 * z;
+      e.lbl.setAttribute('font-size', (e.big ? fs * 1.1 : fs).toFixed(3));
+      e.lbl.setAttribute('x', s.xy[0] + 5 * z);
+      e.lbl.setAttribute('y', s.xy[1] - 4 * z);
+      e.lbl.style.strokeWidth = 3 * z;
+      e.lbl.style.display = e.on && e.lv <= maxLv ? '' : 'none';
+      e.lbl.textContent = SHORT[id] && maxLv === 1 ? SHORT[id] : s.name;
+    });
+  };
+  var zoomAt = function (f, cx, cy) {
+    var r = svg.getBoundingClientRect();
+    var mx = vb.x + ((cx - r.left) / r.width) * vb.w, my = vb.y + ((cy - r.top) / r.height) * vb.h;
+    var nw = Math.min(home.w * 1.6, Math.max(40, vb.w / f)), k = nw / vb.w;
+    vb.x = mx - (mx - vb.x) * k; vb.y = my - (my - vb.y) * k; vb.w = nw; vb.h *= k;
+    apply();
+  };
+  svg.addEventListener('wheel', function (e) { e.preventDefault(); zoomAt(Math.exp(-e.deltaY * 0.0015), e.clientX, e.clientY); }, { passive: false });
+  var ptrs = new Map(), last = null, moved = 0;
+  // the pointer is captured only once it really drags, so a plain click still reaches the line under it
+  svg.addEventListener('pointerdown', function (e) { ptrs.set(e.pointerId, [e.clientX, e.clientY]); moved = 0; });
+  svg.addEventListener('pointermove', function (e) {
+    if (!ptrs.has(e.pointerId)) return;
+    var prev = ptrs.get(e.pointerId);
+    ptrs.set(e.pointerId, [e.clientX, e.clientY]);
+    var r = svg.getBoundingClientRect();
+    if (ptrs.size === 1) {
+      var dx = e.clientX - prev[0], dy = e.clientY - prev[1];
+      moved += Math.abs(dx) + Math.abs(dy);
+      if (moved > 4 && !svg.hasPointerCapture(e.pointerId)) { svg.setPointerCapture(e.pointerId); svg.classList.add('drag'); }
+      vb.x -= (dx / r.width) * vb.w; vb.y -= (dy / r.height) * vb.h;
+      apply();
+    } else if (ptrs.size === 2) {
+      var p = Array.from(ptrs.values()), d = Math.hypot(p[0][0] - p[1][0], p[0][1] - p[1][1]);
+      if (last) zoomAt(d / last, (p[0][0] + p[1][0]) / 2, (p[0][1] + p[1][1]) / 2);
+      last = d; moved += 10;
+    }
+  });
+  var up = function (e) { ptrs.delete(e.pointerId); if (ptrs.size < 2) last = null; if (!ptrs.size) svg.classList.remove('drag'); };
+  svg.addEventListener('pointerup', up);
+  svg.addEventListener('pointercancel', up);
+  svg.addEventListener('click', function () { if (moved < 6) select(null); });
+  document.querySelector('.zoom').addEventListener('click', function (e) {
+    var b = e.target.closest('button');
+    if (!b) return;
+    var r = svg.getBoundingClientRect();
+    if (b.dataset.z === 'home') { vb = Object.assign({}, home); fit(); apply(); }
+    else zoomAt(b.dataset.z === 'in' ? 1.6 : 1 / 1.6, r.left + r.width / 2, r.top + r.height / 2);
+  });
+  window.addEventListener('resize', function () { fit(); apply(); });
+
+  // ---------- year ----------
+  var year = MIN, prevOpen = new Set(), selected = null, hl = null;
+  var events = (R.events || []).slice().sort(function (a, b) { return a.year - b.year; });
+  var fmt = function (n) { return new Intl.NumberFormat('ca').format(Math.round(n)); };
+  function render() {
+    $('year').textContent = year;
+    var showClosed = $('show-closed').checked, km = {}, total = 0, openNow = new Set();
+    var onStn = {};
+    sections.forEach(function (s) {
+      var open = s.opened <= year && (s.closed == null || year < s.closed);
+      var gone = s.closed != null && year >= s.closed;
+      var visible = open || (gone && showClosed);
+      s.el.style.display = visible ? '' : 'none';
+      s.hit.style.display = visible ? '' : 'none';
+      if (!visible) return;
+      var c = ownerAt(s, Math.min(year, gone ? s.closed - 1 : year));
+      s.el.setAttribute('stroke', comp[c] ? comp[c].color : '#888');
+      s.el.classList.toggle('closed', !open);
+      s.el.classList.toggle('dim', !!hl && c !== hl);
+      if (open) {
+        openNow.add(s.id);
+        km[c] = (km[c] || 0) + s.km; total += s.km;
+        s.stations.forEach(function (id) { onStn[id] = 1; });
+        if (!prevOpen.has(s.id) && prevOpen.size) { s.el.classList.remove('new'); void s.el.getBBox(); s.el.classList.add('new'); }
+      }
+    });
+    prevOpen = openNow;
+    Object.keys(stnEls).forEach(function (id) {
+      var e = stnEls[id];
+      e.on = !!onStn[id];
+    });
+    $('totals').innerHTML = '<b>' + fmt(total) + ' km</b><br>' + openNow.size + ' trams oberts';
+    var ev = null;
+    for (var i = 0; i < events.length; i++) if (events[i].year <= year) ev = events[i];
+    $('event').innerHTML = ev ? (ev.year === year ? '' : '<small>' + ev.year + ' · </small>') + escapeHtml(ev.text) : '';
+    // legend: companies that own something this year, by length
+    var ids = Object.keys(km).sort(function (a, b) { return km[b] - km[a]; });
+    $('legend').innerHTML = ids.length ? ids.map(function (id) {
+      var c = comp[id] || { name: id, color: '#888' };
+      return '<li data-c="' + id + '"' + (hl === id ? ' class="on"' : '') + '><i style="background:' + c.color + '"></i><span class="nm">' + escapeHtml(c.short || c.name) + (c.short && c.short !== c.name ? '<small>' + escapeHtml(c.name) + '</small>' : '') + '</span><span class="km">' + fmt(km[id]) + ' km</span></li>';
+    }).join('') : '<span class="empty">Encara no hi ha cap línia.</span>';
+    apply();
+    if (selected) showInfo(selected);
+  }
+  function escapeHtml(t) { return String(t).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+
+  $('legend').addEventListener('mouseover', function (e) { var li = e.target.closest('li'); if (li) { hl = li.dataset.c; render(); } });
+  $('legend').addEventListener('mouseleave', function () { hl = null; render(); });
+  $('show-closed').addEventListener('change', render);
+
+  // ---------- details ----------
+  function hover(s, e) {
+    var r = svg.parentNode.getBoundingClientRect(), t = $('tip');
+    var c = comp[ownerAt(s, year)];
+    t.innerHTML = '<b>' + escapeHtml(s.line) + '</b><span>' + escapeHtml(stn[s.stations[0]].name + ' – ' + stn[s.stations[s.stations.length - 1]].name) + ' · ' + s.opened + (s.closed ? '–' + s.closed : '') + '</span><br>' + (c ? escapeHtml(c.name) : '');
+    t.hidden = false;
+    var x = e.clientX - r.left + 14, y = e.clientY - r.top + 14;
+    if (x + 290 > r.width) x = e.clientX - r.left - 290;
+    t.style.left = x + 'px'; t.style.top = y + 'px';
+  }
+  function showInfo(s) {
+    var box = $('info'), from = stn[s.stations[0]].name, to = stn[s.stations[s.stations.length - 1]].name;
+    box.innerHTML = '<button class="close" type="button" aria-label="Tanca">×</button><h3>' + escapeHtml(s.line) + '</h3>'
+      + '<p>' + escapeHtml(from + ' – ' + to) + ' · ' + fmt(s.km) + ' km · ' + (s.gauge === 'metre' ? 'via mètrica' : s.gauge === 'iberian' ? 'ample ibèric' : 'altre ample') + '</p>'
+      + '<p>Obert el ' + s.opened + (s.closed ? ', tancat el ' + s.closed : '') + (s.electrified ? ', electrificat el ' + s.electrified : '') + '.</p>'
+      + (s.note ? '<p>' + escapeHtml(s.note) + '</p>' : '')
+      + '<ol>' + s.owners.map(function (o) {
+        var c = comp[o.company] || { name: o.company, color: '#888' };
+        return '<li><i style="background:' + c.color + '"></i><span>' + o.from + (o.to ? '–' + o.to : '–') + '</span>' + escapeHtml(c.name) + '</li>';
+      }).join('') + '</ol>';
+    box.hidden = false;
+    box.querySelector('.close').addEventListener('click', function () { select(null); });
+  }
+  function select(s) {
+    selected = s;
+    sections.forEach(function (x) { x.el.style.filter = s && x !== s ? 'saturate(.35) opacity(.55)' : ''; });
+    if (s) showInfo(s); else $('info').hidden = true;
+  }
+
+  // ---------- timeline ----------
+  var ticks = $('ticks');
+  for (var y = 1850; y <= MAX; y += 10) {
+    var sp = document.createElement('span');
+    sp.style.left = ((y - MIN) / (MAX - MIN) * 100) + '%';
+    sp.className = 'mark';
+    sp.textContent = y % 50 === 0 || window.innerWidth > 900 ? y : '';
+    ticks.appendChild(sp);
+  }
+  slider.addEventListener('input', function () { year = +slider.value; stop(); render(); try { history.replaceState(null, '', '#' + year); } catch (e) {} });
+  var timer = null;
+  function stop() { if (timer) { clearInterval(timer); timer = null; $('play-icon').setAttribute('d', 'M4 2.5v11l9-5.5z'); $('play').setAttribute('aria-label', 'Reprodueix'); } }
+  $('play').addEventListener('click', function () {
+    if (timer) return stop();
+    if (year >= MAX) year = MIN;
+    $('play-icon').setAttribute('d', 'M4 2.5h3v11H4zM9 2.5h3v11H9z');
+    $('play').setAttribute('aria-label', 'Atura');
+    timer = setInterval(function () {
+      year++; slider.value = year; render();
+      if (year >= MAX) stop();
+    }, 260);
+  });
+  document.addEventListener('keydown', function (e) {
+    if (e.target.tagName === 'INPUT' && e.target.type !== 'range') return;
+    if (e.key === 'ArrowRight' && e.target !== slider) { year = Math.min(MAX, year + 1); slider.value = year; render(); }
+    if (e.key === 'ArrowLeft' && e.target !== slider) { year = Math.max(MIN, year - 1); slider.value = year; render(); }
+  });
+
+  // ---------- sources ----------
+  $('sources-link').addEventListener('click', function (e) {
+    e.preventDefault();
+    var urls = {};
+    sections.forEach(function (s) { if (s.source) urls[s.source] = 1; });
+    (R.sources || []).forEach(function (u) { urls[u] = 1; });
+    $('sources-list').innerHTML = Object.keys(urls).sort().map(function (u) { return '<li><a href="' + escapeHtml(u) + '">' + escapeHtml(decodeURI(u)) + '</a></li>'; }).join('');
+    $('sources').showModal();
+  });
+  $('sources-close').addEventListener('click', function () { $('sources').close(); });
+
+  // start: the year in the address, or 1848
+  var h = parseInt(location.hash.slice(1), 10);
+  if (h >= MIN && h <= MAX) year = h;
+  slider.value = year;
+  fit();
+  render();
+})();

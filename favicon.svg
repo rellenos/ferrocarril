@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+  <!-- Camins de ferro: a track running into the distance, sleepers getting closer together -->
+  <rect width="32" height="32" rx="7" fill="#1b1d21"/>
+  <g stroke="#cbbfa9" stroke-linecap="round">
+    <path d="M7 28.5h18" stroke-width="2.2"/>
+    <path d="M9.6 22.8h12.8" stroke-width="2"/>
+    <path d="M11.6 18.4h8.8" stroke-width="1.8"/>
+    <path d="M13 15h6" stroke-width="1.6"/>
+    <path d="M14.1 12.4h3.8" stroke-width="1.4"/>
+  </g>
+  <path d="M10 30L15.2 9M22 30L16.8 9" stroke="#fff" stroke-width="1.9" stroke-linecap="round" fill="none"/>
+  <circle cx="16" cy="6.6" r="2.4" fill="#c8102e"/>
+</svg>
