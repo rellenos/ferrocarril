@@ -37,13 +37,17 @@
       </section>
 
       <footer class="foot">
-        <p>Dates d'obertura i tancament per trams i propietaris successius, a partir de fonts públiques (Viquipèdia, Trenscat i altres). Esquema aproximat: les línies van recte entre estacions principals.</p>
+        <p>Dates d'obertura i tancament per trams i propietaris successius, a partir de fonts públiques (Viquipèdia, Trenscat i altres). L'esquema simplifica el traçat: línies a 45° i l'àrea de Barcelona ampliada; a «Mapa», les estacions al seu lloc real.</p>
         <p><a href="/">deiyx.cat</a> · <a href="#" id="sources-link">Fonts</a></p>
       </footer>
     </aside>
 
     <main class="stage">
       <svg id="map" role="img" aria-label="Mapa de la xarxa ferroviària de Catalunya"></svg>
+      <div class="mode" id="mode" role="group" aria-label="Vista">
+        <button type="button" data-mode="esquema" aria-pressed="true">Esquema</button>
+        <button type="button" data-mode="mapa" aria-pressed="false">Mapa</button>
+      </div>
       <div class="zoom" role="group" aria-label="Zoom">
         <button type="button" data-z="in" aria-label="Apropa">+</button>
         <button type="button" data-z="out" aria-label="Allunya">−</button>
@@ -68,6 +72,7 @@
 
   <script src="base.js"></script>
   <script src="data.js"></script>
+  <script src="schema.js"></script>
   <script src="ferrocarril.js"></script>
 </body>
 </html>

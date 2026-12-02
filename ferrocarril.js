@@ -22,7 +22,10 @@
     comp[c.id] = c;
   });
   var stn = {};
-  (R.stations || []).forEach(function (s) { s.xy = proj(s.lat, s.lon); stn[s.id] = s; });
+  (R.stations || []).forEach(function (s) { s.geo = proj(s.lat, s.lon); s.xy = s.geo; stn[s.id] = s; });
+  // the network diagram (schema.js); 'mapa' keeps the real positions
+  var SCH = window.makeSchema(B, R, proj);
+  var mode = 'esquema';
 
   var ownerAt = function (sec, y) {
     for (var i = 0; i < sec.owners.length; i++) {
@@ -45,21 +48,16 @@
     return e;
   };
   var world = el('g', {}, svg);
-  el('path', { d: B.land, class: 'land' }, world);
-  el('path', { d: B.border, class: 'border' }, world);
+  var landEl = el('path', { d: B.land, class: 'land' }, world);
+  var borderEl = el('path', { d: B.border, class: 'border' }, world);
   var gSec = el('g', {}, world), gHit = el('g', {}, world), gStn = el('g', {}, world), gLbl = el('g', {}, world);
 
   var sections = (R.sections || []).filter(function (s) { return s.stations.every(function (id) { return stn[id]; }); });
   sections.forEach(function (s) {
-    var pts = s.stations.map(function (id) { return stn[id].xy; });
-    s.d = 'M' + pts.map(function (p) { return p[0].toFixed(1) + ' ' + p[1].toFixed(1); }).join('L');
     s.km = 0;
     for (var i = 1; i < s.stations.length; i++) s.km += hav(stn[s.stations[i - 1]], stn[s.stations[i]]);
-    s.len = 0;
-    for (var j = 1; j < pts.length; j++) s.len += Math.hypot(pts[j][0] - pts[j - 1][0], pts[j][1] - pts[j - 1][1]);
-    s.el = el('path', { d: s.d, class: 'sec' }, gSec);
-    s.el.style.setProperty('--len', s.len.toFixed(0));
-    s.hit = el('path', { d: s.d, class: 'hit' }, gHit);
+    s.el = el('path', { class: 'sec' }, gSec);
+    s.hit = el('path', { class: 'hit' }, gHit);
     s.hit.addEventListener('mouseenter', function (e) { hover(s, e); });
     s.hit.addEventListener('mousemove', function (e) { hover(s, e); });
     s.hit.addEventListener('mouseleave', function () { $('tip').hidden = true; });
@@ -72,7 +70,7 @@
     s.stations.forEach(function (id, i) { deg[id] = (deg[id] || 0) + (i === 0 || i === s.stations.length - 1 ? 2 : 1); });
   });
   var L1 = ['barcelona-franca', 'lleida', 'girona', 'tarragona', 'reus', 'manresa', 'vic', 'figueres', 'tortosa', 'ripoll', 'puigcerda', 'igualada', 'olot', 'la-pobla-de-segur', 'portbou', 'mora-la-nova', 'cervera', 'palamos'];
-  var L2 = ['mataro', 'sabadell', 'terrassa', 'granollers', 'vilanova', 'valls', 'vilafranca', 'martorell', 'berga', 'balaguer', 'sant-feliu-de-guixols', 'banyoles', 'blanes', 'macanet-massanes', 'sant-vicenc-de-calders', 'montblanc', 'salou', 'la-cava', 'amposta', 'sant-joan-de-les-abadesses', 'guardiola-de-bergueda', 'caldes-de-montbui', 'suria', 'mollerussa', 'tarrega', 'flix', 'ulldecona', 'la-tor-de-querol', 'sarria', 'sant-cugat'];
+  var L2 = ['mataro', 'sabadell', 'terrassa', 'granollers', 'vilanova', 'valls', 'vilafranca', 'martorell', 'berga', 'balaguer', 'sant-feliu-de-guixols', 'banyoles', 'blanes', 'macanet-massanes', 'sant-vicenc-de-calders', 'montblanc', 'salou', 'la-cava', 'amposta', 'sant-joan-de-les-abadesses', 'guardiola-de-bergueda', 'caldes-de-montbui', 'suria', 'mollerussa', 'tarrega', 'flix', 'ulldecona', 'la-tor-de-querol', 'sarria', 'sant-cugat', 'barcelona-nord', 'barcelona-sants', 'placa-catalunya', 'magoria', 'placa-espanya', 'clot', 'gracia', 'sant-andreu-arenal'];
   var LEVEL = {};
   L1.forEach(function (id) { LEVEL[id] = 1; });
   L2.forEach(function (id) { LEVEL[id] = 2; });
@@ -83,8 +81,8 @@
     var lv = LEVEL[id] || 3, big = lv === 1;
     stnEls[id] = {
       lv: lv,
-      dot: el('circle', { cx: s.xy[0], cy: s.xy[1], class: 'stn' }, gStn),
-      lbl: el('text', { x: s.xy[0] + 5, y: s.xy[1] - 4, class: 'lbl' + (big ? ' big' : '') }, gLbl),
+      dot: el('circle', { class: 'stn' }, gStn),
+      lbl: el('text', { class: 'lbl' + (big ? ' big' : '') }, gLbl),
       big: big,
     };
     stnEls[id].lbl.textContent = s.name;
@@ -92,7 +90,28 @@
 
   // ---------- view: pan and zoom (viewBox) ----------
   // room below for the timeline bar that floats over the bottom of the map
-  var home = { x: -10, y: -10, w: B.w + 20, h: B.h + 20 + B.h * 0.14 }, vb = Object.assign({}, home);
+  var home, vb;
+  // draw everything for the current mode: station positions, line paths, the outline and the home view
+  function layout() {
+    Object.keys(stn).forEach(function (id) { var s = stn[id]; s.xy = mode === 'esquema' && SCH.pos[id] ? SCH.pos[id] : s.geo; });
+    sections.forEach(function (s) {
+      var pts = mode === 'esquema' && SCH.paths[s.id] ? SCH.paths[s.id] : s.stations.map(function (id) { return stn[id].geo; });
+      var d = 'M' + pts.map(function (p) { return p[0].toFixed(1) + ' ' + p[1].toFixed(1); }).join('L');
+      var len = 0;
+      for (var j = 1; j < pts.length; j++) len += Math.hypot(pts[j][0] - pts[j - 1][0], pts[j][1] - pts[j - 1][1]);
+      s.el.setAttribute('d', d); s.hit.setAttribute('d', d);
+      s.el.style.setProperty('--len', len.toFixed(0));
+      s.el.style.strokeLinejoin = mode === 'esquema' ? 'miter' : 'round';
+    });
+    Object.keys(stnEls).forEach(function (id) { stnEls[id].dot.setAttribute('cx', stn[id].xy[0]); stnEls[id].dot.setAttribute('cy', stn[id].xy[1]); });
+    landEl.setAttribute('d', mode === 'esquema' ? SCH.land : B.land);
+    borderEl.setAttribute('d', mode === 'esquema' ? SCH.border : B.border);
+    var bx = mode === 'esquema' ? SCH.box : { x: 0, y: 0, w: B.w, h: B.h };
+    // room below for the timeline bar that floats over the bottom of the map
+    home = { x: bx.x - 10, y: bx.y - 10, w: bx.w + 20, h: bx.h + 20 + bx.h * 0.14 };
+    vb = Object.assign({}, home);
+  }
+  layout();
   var fit = function () {
     var r = svg.getBoundingClientRect();
     if (!r.width || !r.height) return;
@@ -106,7 +125,8 @@
     var k = scale(), z = 1 / k; // one screen pixel in map units
     gSec.querySelectorAll('.sec').forEach(function (p) { p.style.strokeWidth = (Math.min(7, Math.max(3.6, 3.6 * Math.sqrt(k))) * z).toFixed(3); });
     gHit.querySelectorAll('.hit').forEach(function (p) { p.style.strokeWidth = (14 * z).toFixed(3); });
-    var maxLv = k > 5 ? 3 : k > 1.9 ? 2 : 1, fs = 12 * z;
+    // zoom relative to the whole view: more names as you get closer
+    var rel = vb.w ? home.w / vb.w : 1, maxLv = rel > 4 ? 3 : rel > 1.7 ? 2 : 1, fs = 12 * z;
     Object.keys(stnEls).forEach(function (id) {
       var e = stnEls[id], s = stn[id];
       e.dot.setAttribute('r', (e.big ? 4 : 2.8) * z);
@@ -160,6 +180,13 @@
     else zoomAt(b.dataset.z === 'in' ? 1.6 : 1 / 1.6, r.left + r.width / 2, r.top + r.height / 2);
   });
   window.addEventListener('resize', function () { fit(); apply(); });
+  document.getElementById('mode').addEventListener('click', function (e) {
+    var b = e.target.closest('button');
+    if (!b || b.dataset.mode === mode) return;
+    mode = b.dataset.mode;
+    this.querySelectorAll('button').forEach(function (x) { x.setAttribute('aria-pressed', x === b ? 'true' : 'false'); });
+    layout(); fit(); apply();
+  });
 
   // ---------- year ----------
   var year = MIN, prevOpen = new Set(), selected = null, hl = null;
