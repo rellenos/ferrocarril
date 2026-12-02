@@ -24,7 +24,7 @@
   });
   var stn = {};
   (R.stations || []).forEach(function (s) { s.geo = proj(s.lat, s.lon); s.xy = s.geo; stn[s.id] = s; });
-  // the network diagram (schema.js); 'mapa' keeps the real positions
+  // the network diagram (schema.js): the only view
   var SCH = window.makeSchema(B, R, proj);
   var mode = 'esquema';
 
@@ -263,13 +263,6 @@
     else zoomAt(b.dataset.z === 'in' ? 1.6 : 1 / 1.6, r.left + r.width / 2, r.top + r.height / 2);
   });
   window.addEventListener('resize', function () { fit(); apply(); });
-  document.getElementById('mode').addEventListener('click', function (e) {
-    var b = e.target.closest('button');
-    if (!b || b.dataset.mode === mode) return;
-    mode = b.dataset.mode;
-    this.querySelectorAll('button').forEach(function (x) { x.setAttribute('aria-pressed', x === b ? 'true' : 'false'); });
-    layout(); fit(); apply();
-  });
 
   // ---------- year ----------
   var year = MIN, prevOpen = new Set(), selected = null, hl = null;

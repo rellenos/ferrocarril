@@ -2,10 +2,11 @@
 //   1. the projected positions are distorted so the dense areas get room (Barcelona most, then Tarragona–Reus,
 //      Girona, Manresa): each centre pushes points away with r' = r + a·s·(1 − e^(−r/s)), i.e. a magnification of
 //      1 + a near the centre that fades to a constant shift far away
-//   2. junctions and line ends are "anchors": they keep their distorted position (snapped to a small grid)
-//   3. between consecutive anchors a line is drawn with one straight leg and one 45° leg (octilinear); of the two
+//   2. waypoints keep their distorted real position (snapped to a small grid): line ends, stations shared by several
+//      sections and, along each section, the stations needed to follow its real course (Douglas–Peucker, 7 units)
+//   3. between consecutive waypoints a line is drawn with one straight leg and one 45° leg (octilinear); of the two
 //      possible orders, the one closer to the real stations in between is kept
-//   4. the other stations are spread along that path in proportion to their real distances
+//   4. the other stations go to the point of the line nearest to their real place
 //   5. the outline of Catalonia gets the same distortion, a strong simplification and the same 45° legs
 // window.makeSchema(BASE, RAIL, proj) → { pos: {stationId: [x, y]}, paths: {sectionId: [[x, y], ...]}, land, border, w, h }
 window.makeSchema = function (B, R, proj) {
@@ -27,7 +28,7 @@ window.makeSchema = function (B, R, proj) {
     });
     return [p[0] + dx, p[1] + dy];
   };
-  var GRID = 6;
+  var GRID = 4;
   var snap = function (p) { return [Math.round(p[0] / GRID) * GRID, Math.round(p[1] / GRID) * GRID]; };
 
   // octilinear route from a to b: straight leg then 45° leg (first) or the other way round (second)
@@ -46,11 +47,18 @@ window.makeSchema = function (B, R, proj) {
     return Math.hypot(p[0] - a[0] - vx * t, p[1] - a[1] - vy * t);
   };
   var polyDist = function (p, pl) { var m = Infinity; for (var i = 1; i < pl.length; i++) m = Math.min(m, segDist(p, pl[i - 1], pl[i])); return m; };
-  var bestRoute = function (a, b, between, hubA) {
+  // prev: direction of the line arriving at a; continuing in it avoids needless bends
+  var dirOf = function (p, q) { var dx = q[0] - p[0], dy = q[1] - p[1], L = Math.hypot(dx, dy) || 1; return [dx / L, dy / L]; };
+  var bestRoute = function (a, b, between, hubA, prev) {
     var rs = routes(a, b);
     if (rs.length === 1) return rs[0];
-    if (!between.length) return hubA ? rs[0] : rs[1]; // the straight leg leaves the busier end
     var cost = rs.map(function (r) { return between.reduce(function (s, p) { return s + polyDist(p, r); }, 0); });
+    var close = Math.abs(cost[0] - cost[1]) <= 0.25 * Math.max(cost[0], cost[1]) + 2;
+    if (close && prev) {
+      var straight = rs.map(function (r) { var d = dirOf(r[0], r[1]); return d[0] * prev[0] + d[1] * prev[1]; });
+      if (Math.abs(straight[0] - straight[1]) > 0.01) return straight[0] > straight[1] ? rs[0] : rs[1];
+    }
+    if (!between.length) return hubA ? rs[0] : rs[1]; // the straight leg leaves the busier end
     return cost[0] <= cost[1] ? rs[0] : rs[1];
   };
 
@@ -58,44 +66,55 @@ window.makeSchema = function (B, R, proj) {
   var stn = {}, warped = {};
   R.stations.forEach(function (s) { stn[s.id] = s; warped[s.id] = warp(proj(s.lat, s.lon)); });
   var secs = R.sections.filter(function (s) { return s.stations.every(function (id) { return stn[id]; }); });
-  var anchor = {}, deg = {};
+  // waypoints: the ends of every section, the stations shared by two or more sections, and along each section the
+  // stations needed to follow its real course within TOL (Douglas–Peucker). They keep their (warped) real place.
+  var TOL = 9, deg = {}, fixed = {};
+  secs.forEach(function (s) { s.stations.forEach(function (id) { deg[id] = (deg[id] || 0) + 1; }); });
+  var dpKeep = function (pts, tol) {
+    var keep = new Uint8Array(pts.length); keep[0] = keep[pts.length - 1] = 1;
+    var st = [[0, pts.length - 1]];
+    while (st.length) {
+      var ab = st.pop(), a = pts[ab[0]], b = pts[ab[1]], bi = -1, bd = tol;
+      for (var i = ab[0] + 1; i < ab[1]; i++) { var dd = segDist(pts[i], a, b); if (dd > bd) { bd = dd; bi = i; } }
+      if (bi >= 0) { keep[bi] = 1; st.push([ab[0], bi], [bi, ab[1]]); }
+    }
+    return keep;
+  };
   secs.forEach(function (s) {
-    anchor[s.stations[0]] = 1; anchor[s.stations[s.stations.length - 1]] = 1;
-    s.stations.forEach(function (id) { deg[id] = (deg[id] || 0) + 1; });
+    var keep = dpKeep(s.stations.map(function (id) { return warped[id]; }), TOL);
+    s.stations.forEach(function (id, i) { if (keep[i] || deg[id] > 1) fixed[id] = 1; });
   });
   var pos = {};
-  Object.keys(anchor).forEach(function (id) { pos[id] = snap(warped[id]); });
+  Object.keys(fixed).forEach(function (id) { pos[id] = snap(warped[id]); });
 
   // ---------- sections ----------
-  var paths = {};
+  // between consecutive waypoints, one straight and one 45° leg (the order closer to the real stations between);
+  // the other stations go to the point of the line nearest to their real place
+  var paths = {}, later = [];
+  var nearestOn = function (p, pl) {
+    var best = null, bd = Infinity;
+    for (var i = 1; i < pl.length; i++) {
+      var a = pl[i - 1], b = pl[i], vx = b[0] - a[0], vy = b[1] - a[1], L2 = vx * vx + vy * vy || 1e-9;
+      var t = Math.max(0, Math.min(1, ((p[0] - a[0]) * vx + (p[1] - a[1]) * vy) / L2));
+      var q = [a[0] + vx * t, a[1] + vy * t], d = Math.hypot(p[0] - q[0], p[1] - q[1]);
+      if (d < bd) { bd = d; best = q; }
+    }
+    return best;
+  };
   secs.forEach(function (s) {
-    var ids = s.stations, out = [];
-    var idx = []; // indices of the anchors along this section
-    ids.forEach(function (id, i) { if (anchor[id]) idx.push(i); });
+    var ids = s.stations, out = [], idx = [];
+    ids.forEach(function (id, i) { if (fixed[id]) idx.push(i); });
     for (var k = 1; k < idx.length; k++) {
       var i0 = idx[k - 1], i1 = idx[k], a = pos[ids[i0]], b = pos[ids[i1]];
       var mids = ids.slice(i0 + 1, i1);
-      var route = bestRoute(a, b, mids.map(function (id) { return warped[id]; }), (deg[ids[i0]] || 0) >= (deg[ids[i1]] || 0));
-      // spread the stations in between along the route, by their real distances
-      if (mids.length) {
-        var geo = [ids[i0]].concat(mids, [ids[i1]]).map(function (id) { return warped[id]; });
-        var cum = [0];
-        for (var g = 1; g < geo.length; g++) cum.push(cum[g - 1] + Math.hypot(geo[g][0] - geo[g - 1][0], geo[g][1] - geo[g - 1][1]));
-        var rl = [0];
-        for (var q = 1; q < route.length; q++) rl.push(rl[q - 1] + Math.hypot(route[q][0] - route[q - 1][0], route[q][1] - route[q - 1][1]));
-        mids.forEach(function (id, m) {
-          if (pos[id]) return; // placed by another section already
-          var t = (cum[m + 1] / (cum[cum.length - 1] || 1)) * rl[rl.length - 1];
-          var j = 1;
-          while (j < route.length - 1 && rl[j] < t) j++;
-          var f = (t - rl[j - 1]) / ((rl[j] - rl[j - 1]) || 1);
-          pos[id] = [route[j - 1][0] + (route[j][0] - route[j - 1][0]) * f, route[j - 1][1] + (route[j][1] - route[j - 1][1]) * f];
-        });
-      }
+      var prev = out.length > 1 ? dirOf(out[out.length - 2], out[out.length - 1]) : null;
+      var route = bestRoute(a, b, mids.map(function (id) { return warped[id]; }), (deg[ids[i0]] || 0) >= (deg[ids[i1]] || 0), prev);
+      mids.forEach(function (id) { later.push([id, route]); });
       (out.length ? route.slice(1) : route).forEach(function (p) { out.push(p); });
     }
     paths[s.id] = out;
   });
+  later.forEach(function (x) { if (!pos[x[0]]) pos[x[0]] = nearestOn(warped[x[0]], x[1]); });
 
   // ---------- outline ----------
   var parse = function (d) {
@@ -119,33 +138,53 @@ window.makeSchema = function (B, R, proj) {
     }
     return pts.filter(function (_, i) { return keep[i]; });
   };
+  // an outline with sides at 0/45/90°: the simplified ring, each side turned to the nearest of those angles about its
+  // middle, the corners where consecutive sides meet (sides that end up parallel merge into one)
   var octi = function (pts, tol, closed) {
     var w = pts.map(function (p) { return warp(p); });
-    var s;
+    var v;
     if (closed) {
       var far = 0, fd = 0;
       w.forEach(function (p, i) { var dd = Math.hypot(p[0] - w[0][0], p[1] - w[0][1]); if (dd > fd) { fd = dd; far = i; } });
-      s = dp(w.slice(0, far + 1), tol).concat(dp(w.slice(far), tol).slice(1));
-    } else s = dp(w, tol);
-    if (s.length < 2) return '';
-    var out = [s[0]];
-    for (var i = 1; i < s.length; i++) {
-      var r = routes(s[i - 1], s[i]);
-      // the variant closer to the real outline between the two vertices
-      var pick = r[0];
-      if (r.length > 1) {
-        var i0 = w.indexOf(s[i - 1]), i1 = w.indexOf(s[i]), between = i0 >= 0 && i1 > i0 ? w.slice(i0 + 1, i1) : [];
-        if (between.length) {
-          var c0 = between.reduce(function (t, p) { return t + polyDist(p, r[0]); }, 0), c1 = between.reduce(function (t, p) { return t + polyDist(p, r[1]); }, 0);
-          pick = c0 <= c1 ? r[0] : r[1];
-        }
+      v = dp(w.slice(0, far + 1), tol).concat(dp(w.slice(far), tol).slice(1, -1));
+    } else v = dp(w, tol);
+    if (v.length < 2) return '';
+    var n = v.length, E = closed ? n : n - 1, sides = [];
+    for (var i = 0; i < E; i++) {
+      var p = v[i], q = v[(i + 1) % n], dx = q[0] - p[0], dy = q[1] - p[1];
+      var ang = Math.round(Math.atan2(dy, dx) / (Math.PI / 4)) * (Math.PI / 4);
+      var dir = [Math.cos(ang), Math.sin(ang)], m = [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2];
+      if (sides.length && Math.abs(sides[sides.length - 1].dir[0] * dir[1] - sides[sides.length - 1].dir[1] * dir[0]) < 1e-6) {
+        var last = sides[sides.length - 1]; // same direction as the previous side: one side through both middles
+        last.m = [(last.m[0] + m[0]) / 2, (last.m[1] + m[1]) / 2];
+        continue;
       }
-      pick.slice(1).forEach(function (p) { out.push(p); });
+      sides.push({ dir: dir, m: m });
+    }
+    if (closed && sides.length > 2) {
+      var f = sides[0], l = sides[sides.length - 1];
+      if (Math.abs(f.dir[0] * l.dir[1] - f.dir[1] * l.dir[0]) < 1e-6) { f.m = [(f.m[0] + l.m[0]) / 2, (f.m[1] + l.m[1]) / 2]; sides.pop(); }
+    }
+    var meet = function (s1, s2) {
+      var den = s1.dir[0] * s2.dir[1] - s1.dir[1] * s2.dir[0];
+      if (Math.abs(den) < 1e-9) return null;
+      var t = ((s2.m[0] - s1.m[0]) * s2.dir[1] - (s2.m[1] - s1.m[1]) * s2.dir[0]) / den;
+      return [s1.m[0] + s1.dir[0] * t, s1.m[1] + s1.dir[1] * t];
+    };
+    var out = [];
+    if (closed) {
+      if (sides.length < 3) return '';
+      for (var k = 0; k < sides.length; k++) { var c = meet(sides[(k + sides.length - 1) % sides.length], sides[k]); if (c) out.push(c); }
+    } else {
+      var proj1 = function (sd, p) { var t = (p[0] - sd.m[0]) * sd.dir[0] + (p[1] - sd.m[1]) * sd.dir[1]; return [sd.m[0] + sd.dir[0] * t, sd.m[1] + sd.dir[1] * t]; };
+      out.push(proj1(sides[0], v[0]));
+      for (var k2 = 1; k2 < sides.length; k2++) { var c2 = meet(sides[k2 - 1], sides[k2]); if (c2) out.push(c2); }
+      out.push(proj1(sides[sides.length - 1], v[v.length - 1]));
     }
     return 'M' + out.map(function (p) { return p[0].toFixed(1) + ' ' + p[1].toFixed(1); }).join('L') + (closed ? 'Z' : '');
   };
-  var land = parse(B.land).filter(function (r) { return r.pts.length > 12; }).map(function (r) { return octi(r.pts, 3, true); }).join('');
-  var border = parse(B.border).map(function (r) { return octi(r.pts, 3, false); }).join('');
+  var land = parse(B.land).filter(function (r) { return r.pts.length > 12; }).map(function (r) { return octi(r.pts, 14, true); }).join('');
+  var border = parse(B.border).map(function (r) { return octi(r.pts, 14, false); }).join('');
 
   // ---------- frame ----------
   var minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
