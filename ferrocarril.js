@@ -49,8 +49,7 @@
     return e;
   };
   var world = el('g', {}, svg);
-  var landEl = el('path', { d: B.land, class: 'land' }, world);
-  var borderEl = el('path', { d: B.border, class: 'border' }, world);
+  var seaEl = el('path', { class: 'sea' }, world);
   var gSec = el('g', {}, world), gHit = el('g', {}, world), gStn = el('g', {}, world), gLbl = el('g', {}, world);
 
   var sections = (R.sections || []).filter(function (s) { return s.stations.every(function (id) { return stn[id]; }); });
@@ -105,8 +104,7 @@
       s.el.style.strokeLinejoin = mode === 'esquema' ? 'miter' : 'round';
     });
     Object.keys(stnEls).forEach(function (id) { stnEls[id].dot.setAttribute('cx', stn[id].xy[0]); stnEls[id].dot.setAttribute('cy', stn[id].xy[1]); });
-    landEl.setAttribute('d', mode === 'esquema' ? SCH.land : B.land);
-    borderEl.setAttribute('d', mode === 'esquema' ? SCH.border : B.border);
+    seaEl.setAttribute('d', SCH.sea);
     var bx = mode === 'esquema' ? SCH.box : { x: 0, y: 0, w: B.w, h: B.h };
     // room below for the timeline bar that floats over the bottom of the map
     home = { x: bx.x - 10, y: bx.y - 10, w: bx.w + 20, h: bx.h + 20 + bx.h * 0.14 };

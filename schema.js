@@ -183,13 +183,57 @@ window.makeSchema = function (B, R, proj) {
     }
     return 'M' + out.map(function (p) { return p[0].toFixed(1) + ' ' + p[1].toFixed(1); }).join('L') + (closed ? 'Z' : '');
   };
-  var land = parse(B.land).filter(function (r) { return r.pts.length > 12; }).map(function (r) { return octi(r.pts, 14, true); }).join('');
-  var border = parse(B.border).map(function (r) { return octi(r.pts, 14, false); }).join('');
+  // ---------- the sea ----------
+  // No outline of the country, like the old railway maps: everything is land except the sea, behind a coast of a few
+  // straight sides at 45/90°. The coast runs through key capes and bays (warped like the stations), turned to those
+  // angles, and is then pushed out to sea until every station is on land.
+  var COAST = [[42.43, 3.16], [42.32, 3.32], [42.08, 3.20], [41.86, 3.17], [41.67, 2.80], [41.40, 2.22], [41.27, 1.98],
+    [41.18, 1.60], [41.10, 1.25], [41.05, 1.05], [40.87, 0.80], [40.72, 0.87], [40.52, 0.50]];
+  var cp = COAST.map(function (c) { return warp(proj(c[0], c[1])); });
+  var sides = [];
+  for (var ci = 1; ci < cp.length; ci++) {
+    var p0 = cp[ci - 1], p1 = cp[ci], ang = Math.round(Math.atan2(p1[1] - p0[1], p1[0] - p0[0]) / (Math.PI / 4)) * (Math.PI / 4);
+    var dir = [Math.cos(ang), Math.sin(ang)], m = [(p0[0] + p1[0]) / 2, (p0[1] + p1[1]) / 2];
+    var lastS = sides[sides.length - 1];
+    if (lastS && Math.abs(lastS.dir[0] * dir[1] - lastS.dir[1] * dir[0]) < 1e-6) { lastS.m = [(lastS.m[0] + m[0]) / 2, (lastS.m[1] + m[1]) / 2]; continue; }
+    sides.push({ dir: dir, m: m });
+  }
+  // push each side out to sea (to its right when walking north to south) so the stations near it stay on land
+  var allPos = Object.keys(pos).map(function (id) { return pos[id]; });
+  sides.forEach(function (sd) {
+    var nx = -sd.dir[1], ny = sd.dir[0]; // left of the walking direction = inland
+    var need = 6;
+    allPos.forEach(function (p) {
+      var along = (p[0] - sd.m[0]) * sd.dir[0] + (p[1] - sd.m[1]) * sd.dir[1];
+      var off = (p[0] - sd.m[0]) * nx + (p[1] - sd.m[1]) * ny; // > 0 inland
+      if (Math.abs(along) < 140 && off < need && off > -60) need = Math.max(need, 6 - off + 6);
+    });
+    sd.m = [sd.m[0] - nx * (need - 6), sd.m[1] - ny * (need - 6)];
+  });
+  var meet = function (s1, s2) {
+    var den = s1.dir[0] * s2.dir[1] - s1.dir[1] * s2.dir[0];
+    if (Math.abs(den) < 1e-9) return null;
+    var t = ((s2.m[0] - s1.m[0]) * s2.dir[1] - (s2.m[1] - s1.m[1]) * s2.dir[0]) / den;
+    return [s1.m[0] + s1.dir[0] * t, s1.m[1] + s1.dir[1] * t];
+  };
+  var onSide = function (sd, p) { var t = (p[0] - sd.m[0]) * sd.dir[0] + (p[1] - sd.m[1]) * sd.dir[1]; return [sd.m[0] + sd.dir[0] * t, sd.m[1] + sd.dir[1] * t]; };
+  var coast = [onSide(sides[0], cp[0])];
+  for (var sk = 1; sk < sides.length; sk++) { var cc = meet(sides[sk - 1], sides[sk]); if (cc) coast.push(cc); }
+  coast.push(onSide(sides[sides.length - 1], cp[cp.length - 1]));
+  // carry the ends on: north into France along the first side, south along the last one
+  var F0 = sides[0].dir, FL = sides[sides.length - 1].dir;
+  coast.unshift([coast[0][0] - F0[0] * 400, coast[0][1] - F0[1] * 400]);
+  coast.push([coast[coast.length - 1][0] + FL[0] * 400, coast[coast.length - 1][1] + FL[1] * 400]);
+  var BIG = 5000, first = coast[0], last = coast[coast.length - 1];
+  var sea = 'M' + coast.concat([[last[0], last[1] + BIG], [first[0] + BIG, last[1] + BIG], [first[0] + BIG, first[1]]])
+    .map(function (p) { return p[0].toFixed(1) + ' ' + p[1].toFixed(1); }).join('L') + 'Z';
+  var land = '', border = '';
 
   // ---------- frame ----------
   var minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
   var grow = function (p) { minX = Math.min(minX, p[0]); minY = Math.min(minY, p[1]); maxX = Math.max(maxX, p[0]); maxY = Math.max(maxY, p[1]); };
-  parse(land).forEach(function (r) { r.pts.forEach(grow); });
+
   Object.keys(pos).forEach(function (id) { grow(pos[id]); });
-  return { pos: pos, paths: paths, land: land, border: border, box: { x: minX, y: minY, w: maxX - minX, h: maxY - minY } };
+  minX -= 30; maxX += 40; minY -= 20; maxY += 20; // a little room around the network
+  return { pos: pos, paths: paths, land: land, border: border, sea: sea, box: { x: minX, y: minY, w: maxX - minX, h: maxY - minY } };
 };
