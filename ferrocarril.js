@@ -49,7 +49,9 @@
     return e;
   };
   var world = el('g', {}, svg);
+  var landEl = el('path', { class: 'land' }, world);
   var seaEl = el('path', { class: 'sea' }, world);
+  var borderEl = el('path', { class: 'border' }, world);
   var gSec = el('g', {}, world), gHit = el('g', {}, world), gStn = el('g', {}, world), gLbl = el('g', {}, world);
 
   var sections = (R.sections || []).filter(function (s) { return s.stations.every(function (id) { return stn[id]; }); });
@@ -105,6 +107,8 @@
     });
     Object.keys(stnEls).forEach(function (id) { stnEls[id].dot.setAttribute('cx', stn[id].xy[0]); stnEls[id].dot.setAttribute('cy', stn[id].xy[1]); });
     seaEl.setAttribute('d', SCH.sea);
+    landEl.setAttribute('d', SCH.land);
+    borderEl.setAttribute('d', SCH.border);
     var bx = mode === 'esquema' ? SCH.box : { x: 0, y: 0, w: B.w, h: B.h };
     // room below for the timeline bar that floats over the bottom of the map
     home = { x: bx.x - 10, y: bx.y - 10, w: bx.w + 20, h: bx.h + 20 + bx.h * 0.14 };
@@ -204,6 +208,8 @@
     var w = Math.min(7, Math.max(3.6, 3.6 * Math.sqrt(k))) * z;
     gSec.querySelectorAll('.sec').forEach(function (p) { p.style.strokeWidth = w.toFixed(3); });
     draw(+w.toFixed(4));
+    borderEl.style.strokeWidth = (1.4 * z).toFixed(3);
+    borderEl.style.strokeDasharray = (6 * z).toFixed(3) + ' ' + (4 * z).toFixed(3);
     gSec.querySelectorAll('.sec.planned').forEach(function (p) { p.style.strokeDasharray = (w * 1.4).toFixed(3) + ' ' + (w * 0.9).toFixed(3); });
     gHit.querySelectorAll('.hit').forEach(function (p) { p.style.strokeWidth = (14 * z).toFixed(3); });
     // zoom relative to the whole view: more names as you get closer

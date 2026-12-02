@@ -1,7 +1,7 @@
 /* Camins de ferro: a side panel (year, companies, details) and the map with the timeline below it. */
 :root {
   --bg: #f6f6f4; --card: #ffffff; --text: #1b1d21; --muted: #646a74; --line: #e3e3df; --accent: #c8102e; --chip: #f0f0ed;
-  --sea: #dfe9f1; --land: #fbfaf6; --land-line: #cfcabd; --border: #a8a294; --label: #2b2e33; --halo: #fbfaf6;
+  --sea: #dbe8f2; --land: #fbfaf6; --out: #e4e1d8; --land-line: #cfcabd; --border: #a8a294; --label: #2b2e33; --halo: #fbfaf6;
   --font-display: "Barlow Condensed", "Arial Narrow", system-ui, sans-serif;
   --font-body: Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   color-scheme: light;
@@ -9,7 +9,7 @@
 @media (prefers-color-scheme: dark) {
   :root {
     --bg: #121417; --card: #1a1d22; --text: #e8e9ec; --muted: #9aa0aa; --line: #2b2f36; --accent: #ff5a70; --chip: #23272e;
-    --sea: #0c1117; --land: #222831; --land-line: #3d4450; --border: #6b7380; --label: #e3e6ea; --halo: #222831;
+    --sea: #0d151d; --land: #222831; --out: #15181d; --land-line: #3d4450; --border: #6b7380; --label: #e3e6ea; --halo: #222831;
     color-scheme: dark;
   }
 }
@@ -57,10 +57,12 @@ h2 { font-family: var(--font-display); font-size: 17px; letter-spacing: .07em; t
 .foot { margin-top: auto; color: var(--muted); font-size: 12.5px; }
 .foot p { margin: 4px 0; }
 
-.stage { position: relative; overflow: hidden; background: var(--land); }
+.stage { position: relative; overflow: hidden; background: var(--out); }
 #map { width: 100%; height: 100%; display: block; touch-action: none; cursor: grab; user-select: none; }
 #map.drag { cursor: grabbing; }
+#map .land { fill: var(--land); }
 #map .sea { fill: var(--sea); }
+#map .border { fill: none; stroke: var(--border); stroke-width: 1.2; stroke-dasharray: 5 4; stroke-linejoin: round; }
 #map .sec { fill: none; stroke-linecap: round; stroke-linejoin: round; cursor: pointer; }
 #map .sec.closed { stroke-dasharray: 3 3; opacity: .45; }
 #map .sec.dim { opacity: .18; }
