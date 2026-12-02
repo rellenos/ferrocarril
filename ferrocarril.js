@@ -6,14 +6,15 @@
   var NS = 'http://www.w3.org/2000/svg';
   var $ = function (id) { return document.getElementById(id); };
   var svg = $('map'), slider = $('slider');
-  var MIN = 1848, MAX = 1980;
+  var MIN = 1848, TODAY = 2026;
+  var MAX = Math.max(TODAY, (window.RAIL.sections || []).reduce(function (m, s) { return s.planned ? Math.max(m, s.opened) : m; }, TODAY));
 
   // ---------- projection ----------
   var proj = function (lat, lon) { return [(lon - B.proj.lon0) * B.proj.k * B.proj.c, (B.proj.lat1 - lat) * B.proj.k]; };
 
   // ---------- companies: colours ----------
   // known companies get a fixed colour; the rest take the next colour of a palette
-  var FIXED = { renfe: '#6b2d84', fgc: '#f26722', mza: '#c8102e', norte: '#1f8a4c', tbf: '#1f5fbf', efe: '#7a6a58', feve: '#9a8f2a', cgfc: '#0f7d6e', fsb: '#3d57a8', fcc: '#4aa3df' };
+  var FIXED = { renfe: '#6b2d84', fgc: '#f26722', mza: '#c8102e', norte: '#1f8a4c', tbf: '#1f5fbf', efe: '#7a6a58', feve: '#9a8f2a', cgfc: '#0f7d6e', fsb: '#3d57a8', fcc: '#4aa3df', adif: '#0b6e99', gif: '#e8a33d', 'tp-ferro': '#8c4fb5', lfp: '#7d3c98' };
   var PALETTE = ['#d98b00', '#8c4fb5', '#c2417a', '#5b7a1a', '#b5583a', '#9b6b2f', '#e0b100', '#6d6f8a', '#a6762b', '#7d3c98', '#b0306a', '#8a9a2a', '#d4704a', '#2f9e5a'];
   var comp = {}, pi = 0;
   (R.companies || []).forEach(function (c) {
@@ -96,10 +97,10 @@
     Object.keys(stn).forEach(function (id) { var s = stn[id]; s.xy = mode === 'esquema' && SCH.pos[id] ? SCH.pos[id] : s.geo; });
     sections.forEach(function (s) {
       var pts = mode === 'esquema' && SCH.paths[s.id] ? SCH.paths[s.id] : s.stations.map(function (id) { return stn[id].geo; });
-      var d = 'M' + pts.map(function (p) { return p[0].toFixed(1) + ' ' + p[1].toFixed(1); }).join('L');
+      s.pts = pts;
       var len = 0;
       for (var j = 1; j < pts.length; j++) len += Math.hypot(pts[j][0] - pts[j - 1][0], pts[j][1] - pts[j - 1][1]);
-      s.el.setAttribute('d', d); s.hit.setAttribute('d', d);
+      s.hit.setAttribute('d', toD(pts));
       s.el.style.setProperty('--len', len.toFixed(0));
       s.el.style.strokeLinejoin = mode === 'esquema' ? 'miter' : 'round';
     });
@@ -110,6 +111,85 @@
     // room below for the timeline bar that floats over the bottom of the map
     home = { x: bx.x - 10, y: bx.y - 10, w: bx.w + 20, h: bx.h + 20 + bx.h * 0.14 };
     vb = Object.assign({}, home);
+    lastW = -1;
+  }
+
+  // ---------- lines side by side ----------
+  // Where several visible sections run along the same stretch, each is drawn beside the others (like the classic
+  // railway maps) instead of on top: every straight piece is shifted sideways by its slot in the bundle, and the
+  // shifted pieces are joined at their corners (or with a short step where the bundle changes).
+  var toD = function (pts) { return 'M' + pts.map(function (p) { return p[0].toFixed(2) + ' ' + p[1].toFixed(2); }).join('L'); };
+  var lastW = -1, bundlesDirty = true;
+  function draw(w) {
+    if (w === lastW && !bundlesDirty) return;
+    lastW = w; bundlesDirty = false;
+    var key = function (a, b) {
+      var ka = a[0].toFixed(1) + ',' + a[1].toFixed(1), kb = b[0].toFixed(1) + ',' + b[1].toFixed(1);
+      return ka < kb ? [ka + '|' + kb, false] : [kb + '|' + ka, true];
+    };
+    var groups = {};
+    var vis = sections.filter(function (s) { return s.vis; });
+    // lines that share only part of a stretch: split each piece where a point of another line lies on it
+    var allPts = [];
+    vis.forEach(function (s) { s.pts.forEach(function (p) { allPts.push(p); }); });
+    vis.forEach(function (s) {
+      var out = [s.pts[0]];
+      for (var i = 1; i < s.pts.length; i++) {
+        var a = s.pts[i - 1], b = s.pts[i], dx = b[0] - a[0], dy = b[1] - a[1], L2 = dx * dx + dy * dy;
+        var cuts = [];
+        if (L2 > 1e-9) allPts.forEach(function (q) {
+          var t = ((q[0] - a[0]) * dx + (q[1] - a[1]) * dy) / L2;
+          if (t <= 1e-6 || t >= 1 - 1e-6) return;
+          if (Math.abs((q[0] - a[0]) * dy - (q[1] - a[1]) * dx) / Math.sqrt(L2) < 0.05) cuts.push(t);
+        });
+        cuts.sort(function (x, y) { return x - y; }).forEach(function (t, k) {
+          if (k && t - cuts[k - 1] < 1e-6) return;
+          out.push([a[0] + dx * t, a[1] + dy * t]);
+        });
+        out.push(b);
+      }
+      s.spts = out;
+    });
+    // a stable order inside a bundle: by company, then by section
+    vis.sort(function (a, b) { return (a.comp || '').localeCompare(b.comp || '') || a.id.localeCompare(b.id); });
+    vis.forEach(function (s) {
+      for (var i = 1; i < s.spts.length; i++) {
+        var k = key(s.spts[i - 1], s.spts[i])[0];
+        (groups[k] || (groups[k] = [])).push(s);
+      }
+    });
+    var gap = w * 1.08;
+    vis.forEach(function (s) {
+      var P = s.spts, offs = [];
+      for (var i = 1; i < P.length; i++) {
+        var kk = key(P[i - 1], P[i]), g = groups[kk[0]], n = g.length;
+        var o = (g.indexOf(s) - (n - 1) / 2) * gap;
+        // the side is taken from the bundle's own direction, so all its lines agree
+        var dx = P[i][0] - P[i - 1][0], dy = P[i][1] - P[i - 1][1], L = Math.hypot(dx, dy) || 1;
+        var nx = -dy / L, ny = dx / L;
+        if (kk[1]) o = -o;
+        offs.push([nx * o, ny * o, o]);
+      }
+      var out = [];
+      for (var j = 0; j < P.length; j++) {
+        var oin = offs[j - 1], oout = offs[j];
+        if (!oin) { out.push([P[j][0] + oout[0], P[j][1] + oout[1]]); continue; }
+        if (!oout) { out.push([P[j][0] + oin[0], P[j][1] + oin[1]]); continue; }
+        // corner: where the two shifted pieces meet; if they are parallel or the corner is too sharp, a short step
+        var a1 = [P[j - 1][0] + oin[0], P[j - 1][1] + oin[1]], a2 = [P[j][0] + oin[0], P[j][1] + oin[1]];
+        var b1 = [P[j][0] + oout[0], P[j][1] + oout[1]], b2 = [P[j + 1][0] + oout[0], P[j + 1][1] + oout[1]];
+        var d1x = a2[0] - a1[0], d1y = a2[1] - a1[1], d2x = b2[0] - b1[0], d2y = b2[1] - b1[1];
+        var den = d1x * d2y - d1y * d2x;
+        if (Math.abs(den) > 1e-9) {
+          var t = ((b1[0] - a1[0]) * d2y - (b1[1] - a1[1]) * d2x) / den;
+          var X = [a1[0] + d1x * t, a1[1] + d1y * t];
+          if (Math.hypot(X[0] - P[j][0], X[1] - P[j][1]) < Math.max(Math.abs(oin[2]), Math.abs(oout[2])) * 3 + 1e-6) { out.push(X); continue; }
+        }
+        out.push(a2);
+        if (Math.hypot(a2[0] - b1[0], a2[1] - b1[1]) > 1e-6) out.push(b1);
+      }
+      s.el.setAttribute('d', toD(out));
+    });
   }
   layout();
   var fit = function () {
@@ -123,7 +203,10 @@
   var apply = function () {
     svg.setAttribute('viewBox', vb.x + ' ' + vb.y + ' ' + vb.w + ' ' + vb.h);
     var k = scale(), z = 1 / k; // one screen pixel in map units
-    gSec.querySelectorAll('.sec').forEach(function (p) { p.style.strokeWidth = (Math.min(7, Math.max(3.6, 3.6 * Math.sqrt(k))) * z).toFixed(3); });
+    var w = Math.min(7, Math.max(3.6, 3.6 * Math.sqrt(k))) * z;
+    gSec.querySelectorAll('.sec').forEach(function (p) { p.style.strokeWidth = w.toFixed(3); });
+    draw(+w.toFixed(4));
+    gSec.querySelectorAll('.sec.planned').forEach(function (p) { p.style.strokeDasharray = (w * 1.4).toFixed(3) + ' ' + (w * 0.9).toFixed(3); });
     gHit.querySelectorAll('.hit').forEach(function (p) { p.style.strokeWidth = (14 * z).toFixed(3); });
     // zoom relative to the whole view: more names as you get closer
     var rel = vb.w ? home.w / vb.w : 1, maxLv = rel > 4 ? 3 : rel > 1.7 ? 2 : 1, fs = 12 * z;
@@ -194,20 +277,27 @@
   var fmt = function (n) { return new Intl.NumberFormat('ca').format(Math.round(n)); };
   function render() {
     $('year').textContent = year;
-    var showClosed = $('show-closed').checked, km = {}, total = 0, openNow = new Set();
+    document.body.classList.toggle('future', year > TODAY);
+    var showClosed = $('show-closed').checked, km = {}, total = 0, planned = 0, openNow = new Set();
     var onStn = {};
     sections.forEach(function (s) {
       var open = s.opened <= year && (s.closed == null || year < s.closed);
       var gone = s.closed != null && year >= s.closed;
       var visible = open || (gone && showClosed);
+      if (s.vis !== visible) bundlesDirty = true;
+      s.vis = visible;
       s.el.style.display = visible ? '' : 'none';
       s.hit.style.display = visible ? '' : 'none';
       if (!visible) return;
       var c = ownerAt(s, Math.min(year, gone ? s.closed - 1 : year));
+      if (s.comp !== c) bundlesDirty = true;
+      s.comp = c;
+      s.el.classList.toggle('planned', !!s.planned);
       s.el.setAttribute('stroke', comp[c] ? comp[c].color : '#888');
       s.el.classList.toggle('closed', !open);
       s.el.classList.toggle('dim', !!hl && c !== hl);
-      if (open) {
+      if (open && s.planned) { planned += s.km; s.stations.forEach(function (id) { onStn[id] = 1; }); }
+      else if (open) {
         openNow.add(s.id);
         km[c] = (km[c] || 0) + s.km; total += s.km;
         s.stations.forEach(function (id) { onStn[id] = 1; });
@@ -219,7 +309,7 @@
       var e = stnEls[id];
       e.on = !!onStn[id];
     });
-    $('totals').innerHTML = '<b>' + fmt(total) + ' km</b><br>' + openNow.size + ' trams oberts';
+    $('totals').innerHTML = '<b>' + fmt(total) + ' km</b><br>' + openNow.size + ' trams oberts' + (planned ? '<br><span class="fut">+ ' + fmt(planned) + ' km previstos</span>' : '');
     var ev = null;
     for (var i = 0; i < events.length; i++) if (events[i].year <= year) ev = events[i];
     $('event').innerHTML = ev ? (ev.year === year ? '' : '<small>' + ev.year + ' · </small>') + escapeHtml(ev.text) : '';
@@ -242,7 +332,7 @@
   function hover(s, e) {
     var r = svg.parentNode.getBoundingClientRect(), t = $('tip');
     var c = comp[ownerAt(s, year)];
-    t.innerHTML = '<b>' + escapeHtml(s.line) + '</b><span>' + escapeHtml(stn[s.stations[0]].name + ' – ' + stn[s.stations[s.stations.length - 1]].name) + ' · ' + s.opened + (s.closed ? '–' + s.closed : '') + '</span><br>' + (c ? escapeHtml(c.name) : '');
+    t.innerHTML = '<b>' + escapeHtml(s.line) + '</b><span>' + escapeHtml(stn[s.stations[0]].name + ' – ' + stn[s.stations[s.stations.length - 1]].name) + ' · ' + (s.planned ? 'previst ' : '') + s.opened + (s.closed ? '–' + s.closed : '') + '</span><br>' + (c ? escapeHtml(c.name) : '');
     t.hidden = false;
     var x = e.clientX - r.left + 14, y = e.clientY - r.top + 14;
     if (x + 290 > r.width) x = e.clientX - r.left - 290;
@@ -252,7 +342,7 @@
     var box = $('info'), from = stn[s.stations[0]].name, to = stn[s.stations[s.stations.length - 1]].name;
     box.innerHTML = '<button class="close" type="button" aria-label="Tanca">×</button><h3>' + escapeHtml(s.line) + '</h3>'
       + '<p>' + escapeHtml(from + ' – ' + to) + ' · ' + fmt(s.km) + ' km · ' + (s.gauge === 'metre' ? 'via mètrica' : s.gauge === 'iberian' ? 'ample ibèric' : 'altre ample') + '</p>'
-      + '<p>Obert el ' + s.opened + (s.closed ? ', tancat el ' + s.closed : '') + (s.electrified ? ', electrificat el ' + s.electrified : '') + '.</p>'
+      + (s.planned ? '<p><b>Previst per al ' + s.opened + '</b> · ' + escapeHtml(s.status || 'projectat') + '</p>' : '<p>Obert el ' + s.opened + (s.closed ? ', tancat el ' + s.closed : '') + (s.electrified ? ', electrificat el ' + s.electrified : '') + '.</p>')
       + (s.note ? '<p>' + escapeHtml(s.note) + '</p>' : '')
       + '<ol>' + s.owners.map(function (o) {
         var c = comp[o.company] || { name: o.company, color: '#888' };
@@ -269,13 +359,19 @@
 
   // ---------- timeline ----------
   var ticks = $('ticks');
+  slider.max = MAX;
   for (var y = 1850; y <= MAX; y += 10) {
     var sp = document.createElement('span');
     sp.style.left = ((y - MIN) / (MAX - MIN) * 100) + '%';
     sp.className = 'mark';
-    sp.textContent = y % 50 === 0 || window.innerWidth > 900 ? y : '';
+    sp.textContent = y % 50 === 0 || (window.innerWidth > 1100 && y % 20 === 0) ? y : '';
     ticks.appendChild(sp);
   }
+  var today = document.createElement('span');
+  today.className = 'today';
+  today.style.left = ((TODAY - MIN) / (MAX - MIN) * 100) + '%';
+  today.textContent = 'avui';
+  ticks.appendChild(today);
   slider.addEventListener('input', function () { year = +slider.value; stop(); render(); try { history.replaceState(null, '', '#' + year); } catch (e) {} });
   var timer = null;
   function stop() { if (timer) { clearInterval(timer); timer = null; $('play-icon').setAttribute('d', 'M4 2.5v11l9-5.5z'); $('play').setAttribute('aria-label', 'Reprodueix'); } }
