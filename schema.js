@@ -184,47 +184,44 @@ window.makeSchema = function (B, R, proj) {
     return 'M' + out.map(function (p) { return p[0].toFixed(1) + ' ' + p[1].toFixed(1); }).join('L') + (closed ? 'Z' : '');
   };
   // ---------- the sea ----------
-  // No outline of the country, like the old railway maps: everything is land except the sea, behind a coast of a few
-  // straight sides at 45/90°. The coast runs through key capes and bays (warped like the stations), turned to those
-  // angles, and is then pushed out to sea until every station is on land.
-  var COAST = [[42.43, 3.16], [42.32, 3.32], [42.08, 3.20], [41.86, 3.17], [41.67, 2.80], [41.40, 2.22], [41.27, 1.98],
-    [41.18, 1.60], [41.10, 1.25], [41.05, 1.05], [40.87, 0.80], [40.72, 0.87], [40.52, 0.50]];
-  var cp = COAST.map(function (c) { return warp(proj(c[0], c[1])); });
-  var sides = [];
-  for (var ci = 1; ci < cp.length; ci++) {
-    var p0 = cp[ci - 1], p1 = cp[ci], ang = Math.round(Math.atan2(p1[1] - p0[1], p1[0] - p0[0]) / (Math.PI / 4)) * (Math.PI / 4);
-    var dir = [Math.cos(ang), Math.sin(ang)], m = [(p0[0] + p1[0]) / 2, (p0[1] + p1[1]) / 2];
-    var lastS = sides[sides.length - 1];
-    if (lastS && Math.abs(lastS.dir[0] * dir[1] - lastS.dir[1] * dir[0]) < 1e-6) { lastS.m = [(lastS.m[0] + m[0]) / 2, (lastS.m[1] + m[1]) / 2]; continue; }
-    sides.push({ dir: dir, m: m });
-  }
-  // push each side out to sea (to its right when walking north to south) so the stations near it stay on land
-  var allPos = Object.keys(pos).map(function (id) { return pos[id]; });
-  sides.forEach(function (sd) {
-    var nx = -sd.dir[1], ny = sd.dir[0]; // left of the walking direction = inland
-    var need = 6;
-    allPos.forEach(function (p) {
-      var along = (p[0] - sd.m[0]) * sd.dir[0] + (p[1] - sd.m[1]) * sd.dir[1];
-      var off = (p[0] - sd.m[0]) * nx + (p[1] - sd.m[1]) * ny; // > 0 inland
-      if (Math.abs(along) < 140 && off < need && off > -60) need = Math.max(need, 6 - off + 6);
-    });
-    sd.m = [sd.m[0] - nx * (need - 6), sd.m[1] - ny * (need - 6)];
-  });
+  // No outline of the country, like the old railway maps: everything is land except the sea.
+  var S2 = Math.SQRT1_2;
+  var sides = [
+    { dir: [0, 1], at: [42.43, 3.25] },
+    { dir: [-S2, S2], at: [41.86, 3.17] },
+    { dir: [-1, 0], at: [41.25, 1.80] },
+    { dir: [-S2, S2], at: [40.87, 0.85] },
+  ].map(function (sd) { return { dir: sd.dir, m: warp(proj(sd.at[0], sd.at[1])) }; });
   var meet = function (s1, s2) {
     var den = s1.dir[0] * s2.dir[1] - s1.dir[1] * s2.dir[0];
     if (Math.abs(den) < 1e-9) return null;
     var t = ((s2.m[0] - s1.m[0]) * s2.dir[1] - (s2.m[1] - s1.m[1]) * s2.dir[0]) / den;
     return [s1.m[0] + s1.dir[0] * t, s1.m[1] + s1.dir[1] * t];
   };
-  var onSide = function (sd, p) { var t = (p[0] - sd.m[0]) * sd.dir[0] + (p[1] - sd.m[1]) * sd.dir[1]; return [sd.m[0] + sd.dir[0] * t, sd.m[1] + sd.dir[1] * t]; };
-  var coast = [onSide(sides[0], cp[0])];
-  for (var sk = 1; sk < sides.length; sk++) { var cc = meet(sides[sk - 1], sides[sk]); if (cc) coast.push(cc); }
-  coast.push(onSide(sides[sides.length - 1], cp[cp.length - 1]));
-  // carry the ends on: north into France along the first side, south along the last one
+  var allPos = Object.keys(pos).map(function (id) { return pos[id]; });
+  var MARGIN = 10;
+  for (var it = 0; it < 4; it++) {
+    sides.forEach(function (sd, i) {
+      // the stretch of this side between its corners (open ends at the first and last side)
+      var c0 = i ? meet(sides[i - 1], sd) : null, c1 = i < sides.length - 1 ? meet(sd, sides[i + 1]) : null;
+      var t0 = c0 ? (c0[0] - sd.m[0]) * sd.dir[0] + (c0[1] - sd.m[1]) * sd.dir[1] : -Infinity;
+      var t1 = c1 ? (c1[0] - sd.m[0]) * sd.dir[0] + (c1[1] - sd.m[1]) * sd.dir[1] : Infinity;
+      var nx = -sd.dir[1], ny = sd.dir[0], push = 0; // left of the walking direction = inland
+      allPos.forEach(function (p) {
+        var along = (p[0] - sd.m[0]) * sd.dir[0] + (p[1] - sd.m[1]) * sd.dir[1];
+        if (along < t0 - MARGIN || along > t1 + MARGIN) return;
+        var off = (p[0] - sd.m[0]) * nx + (p[1] - sd.m[1]) * ny;
+        if (off < MARGIN) push = Math.max(push, MARGIN - off);
+      });
+      sd.m = [sd.m[0] - nx * push, sd.m[1] - ny * push];
+    });
+  }
+  var coast = [];
+  for (var sk = 1; sk < sides.length; sk++) coast.push(meet(sides[sk - 1], sides[sk]));
   var F0 = sides[0].dir, FL = sides[sides.length - 1].dir;
-  coast.unshift([coast[0][0] - F0[0] * 400, coast[0][1] - F0[1] * 400]);
-  coast.push([coast[coast.length - 1][0] + FL[0] * 400, coast[coast.length - 1][1] + FL[1] * 400]);
-  var BIG = 5000, first = coast[0], last = coast[coast.length - 1];
+  coast.unshift([coast[0][0] - F0[0] * 3000, coast[0][1] - F0[1] * 3000]);
+  coast.push([coast[coast.length - 1][0] + FL[0] * 3000, coast[coast.length - 1][1] + FL[1] * 3000]);
+  var BIG = 6000, first = coast[0], last = coast[coast.length - 1];
   var sea = 'M' + coast.concat([[last[0], last[1] + BIG], [first[0] + BIG, last[1] + BIG], [first[0] + BIG, first[1]]])
     .map(function (p) { return p[0].toFixed(1) + ' ' + p[1].toFixed(1); }).join('L') + 'Z';
   var land = '', border = '';
