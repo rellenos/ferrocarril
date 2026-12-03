@@ -17,9 +17,9 @@ On diverses línies comparteixen un tram es dibuixen en paral·lel. Els projecte
   seguir el traçat) es col·loquen per mínims quadrats: cada tram conserva la direcció real (arrodonida a 0°/45°/90°), però la llargada depèn sobretot
   de les parades que té. Així les zones denses (Barcelona, la costa) s'obren i les línies llargues i buides s'escurcen.
   Després se separen els punts massa junts. Els trams es dibuixen a 0°/45°/90° i la resta d'estacions es reparteixen per igual
-  al llarg del seu tram. Catalunya és una silueta de pocs punts, amb costats a 0°/45°/90°.
-  Les fronteres són punts que es mouen com les estacions del voltant i s'acosten a la xarxa. La costa, allà on hi passa el tren
-  (Maresme, Garraf, Tarragona, l'Ametlla), la marquen les mateixes estacions de vora mar, una mica cap a mar, i així va arran de la línia. Fronteres terrestres en
+  al llarg del seu tram. Catalunya és el contorn real, simplificat (Douglas–Peucker) i portat al plànol amb el mateix
+  desplaçament que les estacions del voltant. Si alguna estació queda fora o massa a la vora, el contorn s'eixampla suaument
+  al seu voltant; la costa s'acosta a les estacions que de debò són arran de mar. Fronteres terrestres en
   ratllat, mar en blau, territoris veïns en gris.
 - `ferrocarril.js`: el visor (SVG, zoom i arrossegament sense sortir del mapa, línia de temps amb fletxes ‹ › i tecles ← → per anar d'any en any, llegenda amb km per companyia, fitxa del tram).
 
