@@ -21,7 +21,7 @@ On diverses línies comparteixen un tram es dibuixen en paral·lel. Els projecte
   Les fronteres són punts que es mouen com les estacions del voltant i s'acosten a la xarxa. La costa, allà on hi passa el tren
   (Maresme, Garraf, Tarragona, l'Ametlla), la marquen les mateixes estacions de vora mar, una mica cap a mar, i així va arran de la línia. Fronteres terrestres en
   ratllat, mar en blau, territoris veïns en gris.
-- `ferrocarril.js`: el visor (SVG, zoom i arrossegament sense sortir del mapa, línia de temps, llegenda amb km per companyia, fitxa del tram).
+- `ferrocarril.js`: el visor (SVG, zoom i arrossegament sense sortir del mapa, línia de temps amb fletxes ‹ › i tecles ← → per anar d'any en any, llegenda amb km per companyia, fitxa del tram).
 
 
 Web estàtica, sense compilació: GitHub Pages serveix la branca `main` tal qual. Abans era a `deiyx.cat/ferrocarril` (repo rellenos.github.io), d'on ve l'historial.

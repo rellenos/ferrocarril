@@ -320,6 +320,7 @@
   var fmt = function (n) { return new Intl.NumberFormat('ca').format(Math.round(n)); };
   function render() {
     $('year').textContent = year;
+    document.querySelectorAll('.step').forEach(function (b) { b.disabled = +b.dataset.step < 0 ? year <= MIN : year >= MAX; });
     document.body.classList.toggle('future', year > TODAY);
     var showClosed = $('show-closed').checked, km = {}, total = 0, planned = 0, openNow = new Set();
     var onStn = {}, ends = {}, through = {};
@@ -435,10 +436,17 @@
       if (year >= MAX) stop();
     }, 260);
   });
+  // one year back or forward: the arrows by the slider and the arrow keys
+  var stepYear = function (n) {
+    stop();
+    year = Math.max(MIN, Math.min(MAX, year + n)); slider.value = year; render();
+    try { history.replaceState(null, '', '#' + year); } catch (e) {}
+  };
+  document.querySelectorAll('.step').forEach(function (b) { b.addEventListener('click', function () { stepYear(+b.dataset.step); }); });
   document.addEventListener('keydown', function (e) {
     if (e.target.tagName === 'INPUT' && e.target.type !== 'range') return;
-    if (e.key === 'ArrowRight' && e.target !== slider) { year = Math.min(MAX, year + 1); slider.value = year; render(); }
-    if (e.key === 'ArrowLeft' && e.target !== slider) { year = Math.max(MIN, year - 1); slider.value = year; render(); }
+    if (e.key === 'ArrowRight' && e.target !== slider) stepYear(1);
+    if (e.key === 'ArrowLeft' && e.target !== slider) stepYear(-1);
   });
 
   // ---------- sources ----------

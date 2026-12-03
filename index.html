@@ -52,6 +52,8 @@
       </div>
       <div class="timeline">
         <button type="button" id="play" class="play" aria-label="Reprodueix"><svg viewBox="0 0 16 16" aria-hidden="true"><path id="play-icon" d="M4 2.5v11l9-5.5z"/></svg></button>
+        <button type="button" class="step" data-step="-1" aria-label="Any anterior" title="Any anterior (←)"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3L5 8l5 5"/></svg></button>
+        <button type="button" class="step" data-step="1" aria-label="Any següent" title="Any següent (→)"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3l5 5-5 5"/></svg></button>
         <div class="slider-wrap">
           <input type="range" id="slider" min="1848" max="1980" step="1" value="1848" aria-label="Any">
           <div class="ticks" id="ticks" aria-hidden="true"></div>
