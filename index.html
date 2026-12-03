@@ -35,6 +35,12 @@
           <button type="button" data-by="comp">Companyia</button>
           <button type="button" data-by="gauge">Ample</button>
           <button type="button" data-by="elec">Electrificació</button>
+          <button type="button" data-by="diff">Canvis</button>
+        </div>
+        <div class="colorby period" id="period" role="group" aria-label="Canvis en" hidden>
+          <button type="button" data-win="1">L'últim any</button>
+          <button type="button" data-win="10">10 anys</button>
+          <button type="button" data-win="25">25 anys</button>
         </div>
         <h2 id="legend-title">Companyies</h2>
         <ul class="legend" id="legend"></ul>
@@ -60,11 +66,13 @@
         <button type="button" class="step" data-step="-1" aria-label="Any anterior" title="Any anterior (←)"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3L5 8l5 5"/></svg></button>
         <button type="button" class="step" data-step="1" aria-label="Any següent" title="Any següent (→)"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3l5 5-5 5"/></svg></button>
         <div class="slider-wrap">
+          <div class="evts" id="evts"></div>
           <input type="range" id="slider" min="1848" max="1980" step="1" value="1848" aria-label="Any">
           <div class="ticks" id="ticks" aria-hidden="true"></div>
         </div>
       </div>
       <div class="tip" id="tip" hidden></div>
+      <div class="evtip" id="evtip" hidden></div>
     </main>
   </div>
 

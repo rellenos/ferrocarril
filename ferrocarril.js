@@ -39,9 +39,16 @@
     yes: { name: 'Electrificada', note: 'trens elèctrics', color: '#1f7ae0' },
     no: { name: 'Sense electrificar', note: 'vapor, després dièsel', color: '#9a6a44' }
   };
+  var DIFF = {
+    new: { name: 'Obert', color: '#2f9e44' },
+    gone: { name: 'Tancat', color: '#e03131' },
+    same: { name: 'Sense canvis', color: '#8d939c' }
+  };
+  var diffWin = 10;
+  try { var dw = +localStorage.getItem('rail-diff-win'); if (dw === 1 || dw === 10 || dw === 25) diffWin = dw; } catch (err) {}
   var gaugeAt = function (sec, y) { return sec.gaugeBefore && y < sec.gaugeBefore.until ? sec.gaugeBefore.gauge : sec.gauge; };
   var colorBy = 'comp';
-  try { var cb = localStorage.getItem('rail-color-by'); if (cb === 'gauge' || cb === 'elec') colorBy = cb; } catch (err) {}
+  try { var cb = localStorage.getItem('rail-color-by'); if (cb === 'gauge' || cb === 'elec' || cb === 'diff') colorBy = cb; } catch (err) {}
   var catAt = function (sec, y) {
     if (colorBy === 'gauge') return gaugeAt(sec, y);
     if (colorBy === 'elec') return sec.electrified != null && y >= sec.electrified ? 'yes' : 'no';
@@ -50,6 +57,10 @@
   var catInfo = function (k) {
     if (colorBy === 'gauge') return GAUGES[k] || { name: k, color: '#888' };
     if (colorBy === 'elec') return ELEC[k];
+    if (colorBy === 'diff') {
+      var span = diffWin === 1 ? 'el ' + year : 'entre ' + (year - diffWin + 1) + ' i ' + year;
+      return { name: DIFF[k].name, note: k === 'same' ? 'obert abans i encara obert' : span, color: DIFF[k].color };
+    }
     var c = comp[k] || { name: k, color: '#888' };
     return { name: c.short || c.name, note: c.short && c.short !== c.name ? c.name : '', color: c.color };
   };
@@ -372,11 +383,12 @@
 
   // ---------- year ----------
   var year = MIN, prevOpen = new Set(), selected = null, hl = null;
-  var events = (R.events || []).slice().sort(function (a, b) { return a.year - b.year; });
+  var events = (R.events || []).slice().sort(function (a, b) { return a.year - b.year; }), evDots = {};
   var fmt = function (n) { return new Intl.NumberFormat('ca').format(Math.round(n)); };
   function render() {
     $('year').textContent = year;
     slider.style.setProperty('--f', ((year - MIN) / (MAX - MIN)).toFixed(4));
+    Object.keys(evDots).forEach(function (y) { evDots[y].classList.toggle('past', +y <= year); evDots[y].classList.toggle('now', +y === year); });
     document.querySelectorAll('.step').forEach(function (b) { b.disabled = +b.dataset.step < 0 ? year <= MIN : year >= MAX; });
     document.body.classList.toggle('future', year > TODAY);
     var showClosed = $('show-closed').checked, km = {}, total = 0, planned = 0, openNow = new Set();
@@ -384,21 +396,26 @@
     sections.forEach(function (s) {
       var open = s.opened <= year && (s.closed == null || year < s.closed);
       var gone = s.closed != null && year >= s.closed;
-      var visible = open || (gone && showClosed);
+      // what changed: opened or closed in the last diffWin years (up to this one)
+      var from = year - diffWin, closedIn = colorBy === 'diff' && s.closed != null && s.closed > from && s.closed <= year;
+      var visible = open || (gone && showClosed) || closedIn;
       if (s.vis !== visible) bundlesDirty = true;
       s.vis = visible;
       s.el.style.display = visible ? '' : 'none';
       s.hit.style.display = visible ? '' : 'none';
       if (!visible) return;
-      var yc = Math.min(year, gone ? s.closed - 1 : year), c = catAt(s, yc);
+      var yc = Math.min(year, gone ? s.closed - 1 : year);
+      var c = colorBy === 'diff' ? (closedIn ? 'gone' : open && s.opened > from ? 'new' : 'same') : catAt(s, yc);
       if (s.cat !== c) bundlesDirty = true;
       s.cat = c;
       s.el.classList.toggle('planned', !!s.planned);
       s.el.setAttribute('stroke', catInfo(c).color);
-      s.el.classList.toggle('closed', !open);
+      s.el.classList.toggle('closed', !open && !closedIn);
+      s.el.classList.toggle('same', c === 'same' && colorBy === 'diff');
       s.el.classList.toggle('dim', !!hl && c !== hl);
       if (open && !s.planned) (s.halts || []).forEach(function (id) { onStn[id] = 1; });
       if (open) s.stations.forEach(function (id, i) { if (i === 0 || i === s.stations.length - 1) ends[id] = (ends[id] || 0) + 1; else through[id] = 1; });
+      if (closedIn) km.gone = (km.gone || 0) + s.km;
       if (open && s.planned) { planned += s.km; s.stations.forEach(function (id) { onStn[id] = 1; }); }
       else if (open) {
         openNow.add(s.id);
@@ -419,9 +436,10 @@
     for (var i = 0; i < events.length; i++) if (events[i].year <= year) ev = events[i];
     $('event').innerHTML = ev ? (ev.year === year ? '' : '<small>' + ev.year + ' · </small>') + escapeHtml(ev.text) : '';
     // legend: what each colour means this year, with its length (companies by length, the rest in their own order)
-    var order = colorBy === 'gauge' ? Object.keys(GAUGES) : colorBy === 'elec' ? Object.keys(ELEC) : null;
+    var order = colorBy === 'gauge' ? Object.keys(GAUGES) : colorBy === 'elec' ? Object.keys(ELEC) : colorBy === 'diff' ? Object.keys(DIFF) : null;
     var ids = order ? order.filter(function (k) { return km[k]; }) : Object.keys(km).sort(function (a, b) { return km[b] - km[a]; });
-    $('legend-title').textContent = colorBy === 'gauge' ? 'Ample de via' : colorBy === 'elec' ? 'Electrificació' : 'Companyies';
+    $('legend-title').textContent = colorBy === 'gauge' ? 'Ample de via' : colorBy === 'elec' ? 'Electrificació' : colorBy === 'diff' ? 'Què ha canviat' : 'Companyies';
+    $('period').hidden = colorBy !== 'diff';
     $('legend').innerHTML = ids.length ? ids.map(function (id) {
       var c = catInfo(id);
       return '<li data-c="' + id + '"' + (hl === id ? ' class="on"' : '') + '><i style="background:' + c.color + '"></i><span class="nm">' + escapeHtml(c.name) + (c.note ? '<small>' + escapeHtml(c.note) + '</small>' : '') + '</span><span class="km">' + fmt(km[id]) + ' km</span></li>';
@@ -437,11 +455,20 @@
   var setColorBy = function (by) {
     colorBy = by; hl = null;
     try { localStorage.setItem('rail-color-by', by); } catch (err) {}
-    document.querySelectorAll('.colorby button').forEach(function (b) { b.setAttribute('aria-pressed', b.dataset.by === by ? 'true' : 'false'); });
+    document.querySelectorAll('.colorby button[data-by]').forEach(function (b) { b.setAttribute('aria-pressed', b.dataset.by === by ? 'true' : 'false'); });
     render();
   };
-  document.querySelectorAll('.colorby button').forEach(function (b) { b.addEventListener('click', function () { setColorBy(b.dataset.by); }); });
-  document.querySelectorAll('.colorby button').forEach(function (b) { b.setAttribute('aria-pressed', b.dataset.by === colorBy ? 'true' : 'false'); });
+  document.querySelectorAll('.colorby button[data-by]').forEach(function (b) {
+    b.addEventListener('click', function () { setColorBy(b.dataset.by); });
+    b.setAttribute('aria-pressed', b.dataset.by === colorBy ? 'true' : 'false');
+  });
+  var setWin = function (n) {
+    diffWin = n;
+    try { localStorage.setItem('rail-diff-win', n); } catch (err) {}
+    document.querySelectorAll('#period button').forEach(function (b) { b.setAttribute('aria-pressed', +b.dataset.win === n ? 'true' : 'false'); });
+  };
+  document.querySelectorAll('#period button').forEach(function (b) { b.addEventListener('click', function () { setWin(+b.dataset.win); bundlesDirty = true; render(); }); });
+  setWin(diffWin);
   // stations: all of them, or only the main ones and the termini (remembered on this device; phones start with few)
   try { var keep = localStorage.getItem('rail-all-stations'); if (keep != null) $('all-stations').checked = keep === '1'; else if (MOBILE.matches) $('all-stations').checked = false; } catch (err) { if (MOBILE.matches) $('all-stations').checked = false; }
   $('all-stations').addEventListener('change', function () { try { localStorage.setItem('rail-all-stations', this.checked ? '1' : '0'); } catch (err) {} labelsKey = ''; apply(); });
@@ -486,6 +513,43 @@
     sp.textContent = Math.abs(y - TODAY) >= 9 && (y % 50 === 0 || (window.innerWidth > 1100 && y % 20 === 0)) ? y : '';
     ticks.appendChild(sp);
   }
+  // the milestones as dots above the slider: pointing at one shows it, a click (or tap) goes to its year
+  var evRow = $('evts'), evTip = $('evtip'), evTimer = 0;
+  events.forEach(function (ev) {
+    var d = document.createElement('span');
+    d.className = 'ev';
+    d.style.left = ((ev.year - MIN) / (MAX - MIN) * 100) + '%';
+    evRow.appendChild(d);
+    evDots[ev.year] = d;
+  });
+  var evNear = function (clientX) { // the milestone nearest to the pointer, if it is close
+    var r = evRow.getBoundingClientRect(), best = null, bd = Infinity;
+    events.forEach(function (ev) {
+      var x = r.left + (ev.year - MIN) / (MAX - MIN) * r.width, dd = Math.abs(clientX - x);
+      if (dd < bd) { bd = dd; best = ev; }
+    });
+    return bd <= 10 ? best : null;
+  };
+  var showEv = function (ev) {
+    Object.keys(evDots).forEach(function (y) { evDots[y].classList.toggle('hot', !!ev && +y === ev.year); });
+    if (!ev) { evTip.hidden = true; return; }
+    evTip.innerHTML = '<b>' + ev.year + '</b> ' + escapeHtml(ev.text);
+    evTip.hidden = false;
+    var st = evRow.closest('.stage').getBoundingClientRect(), r = evRow.getBoundingClientRect();
+    var x = r.left + (ev.year - MIN) / (MAX - MIN) * r.width - st.left, w = evTip.offsetWidth;
+    evTip.style.left = Math.max(8, Math.min(st.width - w - 8, x - w / 2)) + 'px';
+    evTip.style.bottom = (st.bottom - r.top + 8) + 'px';
+  };
+  var slideWrap = evRow.parentNode;
+  slideWrap.addEventListener('mousemove', function (e) { var r = evRow.getBoundingClientRect(); showEv(e.clientY < r.bottom + 4 ? evNear(e.clientX) : null); });
+  slideWrap.addEventListener('mouseleave', function () { showEv(null); });
+  evRow.addEventListener('click', function (e) {
+    var ev = evNear(e.clientX);
+    if (!ev) return;
+    stop(); year = ev.year; slider.value = year; render(); showEv(ev);
+    clearTimeout(evTimer); evTimer = setTimeout(function () { showEv(null); }, 3500); // on a phone nothing else hides it
+    try { history.replaceState(null, '', '#' + year); } catch (err) {}
+  });
   var today = document.createElement('span');
   today.className = 'today';
   today.style.left = ((TODAY - MIN) / (MAX - MIN) * 100) + '%';

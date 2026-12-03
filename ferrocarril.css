@@ -36,6 +36,9 @@ h2 { font-family: var(--font-display); font-size: 17px; letter-spacing: .07em; t
 .event small { color: var(--muted); }
 
 .colorby { display: flex; gap: 2px; padding: 3px; margin: 0 0 14px; border-radius: 10px; background: var(--chip); }
+.colorby.period { margin-top: -8px; }
+.colorby[hidden] { display: none; }
+.colorby.period button { font-size: 12px; padding: 4px; }
 .colorby button { flex: 1; font: inherit; font-size: 13px; font-weight: 600; padding: 6px 4px; border: 0; border-radius: 8px; background: transparent; color: var(--muted); cursor: pointer; }
 .colorby button:hover { color: var(--text); }
 .colorby button[aria-pressed="true"] { background: var(--card); color: var(--text); box-shadow: 0 1px 3px rgba(0,0,0,.12); }
@@ -70,6 +73,7 @@ h2 { font-family: var(--font-display); font-size: 17px; letter-spacing: .07em; t
 #map .sec { fill: none; stroke-linecap: round; stroke-linejoin: round; cursor: pointer; }
 #map .sec.closed { stroke-dasharray: 3 3; opacity: .45; }
 #map .sec.dim { opacity: .18; }
+#map .sec.same { opacity: .45; }
 #map .sec.planned { stroke-linecap: butt; opacity: .85; }
 .totals .fut { color: var(--accent); }
 body.future .year { color: var(--accent); }
@@ -99,7 +103,13 @@ body.future .year::after { content: "previst"; display: block; font-family: var(
 .step:disabled { opacity: .35; cursor: default; }
 .step svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .timeline .step + .step { margin-left: -6px; }
-.slider-wrap { position: relative; flex: 1; padding-bottom: 16px; }
+.slider-wrap { position: relative; flex: 1; padding: 12px 0 16px; }
+.evts { position: absolute; left: 10px; right: 10px; top: 0; height: 12px; cursor: pointer; z-index: 2; }
+.evts .ev { position: absolute; top: 3px; width: 6px; height: 6px; margin-left: -3px; border-radius: 50%; background: var(--line); box-shadow: 0 0 0 1px var(--card); transition: transform .12s; pointer-events: none; }
+.evts .ev.past { background: var(--muted); }
+.evts .ev.now, .evts .ev.hot { background: var(--accent); transform: scale(1.5); }
+.evtip { position: absolute; z-index: 5; max-width: min(320px, calc(100% - 16px)); background: var(--card); color: var(--text); border: 1px solid var(--line); border-radius: 10px; padding: 7px 10px; font-size: 13px; line-height: 1.35; box-shadow: 0 6px 20px rgba(0, 0, 0, .18); pointer-events: none; }
+.evtip b { color: var(--accent); margin-right: 4px; font-variant-numeric: tabular-nums; }
 /* the slider drawn by hand, so its 20px thumb is the same everywhere and its centre runs from 10px to width − 10px,
    exactly over the ticks below */
 #slider { position: relative; z-index: 1; -webkit-appearance: none; appearance: none; display: block; width: 100%; height: 22px; margin: 2px 0 0; background: transparent; cursor: pointer; --f: 0; }

@@ -23,7 +23,7 @@ On diverses línies comparteixen un tram es dibuixen en paral·lel. Els projecte
   costats conserven la direcció i només s'allarguen o s'escurcen per encaixar amb el plànol. Les estacions de vora mar
   hi queden lligades com al dibuix (per això les línies de la costa la segueixen) i cap altra estació no pot quedar al mar.
   La terra arriba fins a la vora de la vista, sense fronteres; el mar en blau.
-- `ferrocarril.js`: el visor (SVG, zoom i arrossegament sense sortir del mapa, línia de temps amb fletxes ‹ › i tecles ← → per anar d'any en any, colors per companyia, per ample de via o per electrificació amb la llegenda i els km de cada un, fitxa del tram).
+- `ferrocarril.js`: el visor (SVG, zoom i arrossegament sense sortir del mapa, línia de temps amb fletxes ‹ › i tecles ← → per anar d'any en any i amb els fets marcats amb punts (en passar-hi es llegeixen, en clicar-hi s'hi salta), colors per companyia, per ample de via, per electrificació o per «canvis» (què s'ha obert i tancat l'últim any o els últims 10 o 25 anys) amb la llegenda i els km de cada un, fitxa del tram).
 
 
 Web estàtica, sense compilació: GitHub Pages serveix la branca `main` tal qual. Abans era a `deiyx.cat/ferrocarril` (repo rellenos.github.io), d'on ve l'historial.
