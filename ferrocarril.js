@@ -70,7 +70,9 @@
   var deg = {};
   sections.forEach(function (s) {
     s.stations.forEach(function (id, i) { deg[id] = (deg[id] || 0) + (i === 0 || i === s.stations.length - 1 ? 2 : 1); });
+    (s.halts || []).forEach(function (id) { if (stn[id] && !(id in deg)) deg[id] = 0; });
   });
+  var MOBILE = window.matchMedia('(max-width: 820px)');
   var L1 = ['barcelona-franca', 'lleida', 'girona', 'tarragona', 'reus', 'manresa', 'vic', 'figueres', 'tortosa', 'ripoll', 'puigcerda', 'igualada', 'olot', 'la-pobla-de-segur', 'portbou', 'mora-la-nova', 'cervera', 'palamos'];
   var L2 = ['mataro', 'sabadell', 'terrassa', 'granollers', 'vilanova', 'valls', 'vilafranca', 'martorell', 'berga', 'balaguer', 'sant-feliu-de-guixols', 'banyoles', 'blanes', 'macanet-massanes', 'sant-vicenc-de-calders', 'montblanc', 'salou', 'la-cava', 'amposta', 'sant-joan-de-les-abadesses', 'guardiola-de-bergueda', 'caldes-de-montbui', 'suria', 'mollerussa', 'tarrega', 'flix', 'ulldecona', 'la-tor-de-querol', 'sarria', 'sant-cugat', 'barcelona-nord', 'barcelona-sants', 'placa-catalunya', 'magoria', 'placa-espanya', 'clot', 'gracia', 'sant-andreu-arenal'];
   var LEVEL = {};
@@ -80,10 +82,10 @@
   var stnEls = {};
   Object.keys(deg).forEach(function (id) {
     var s = stn[id];
-    var lv = LEVEL[id] || 3, big = lv === 1;
+    var lv = LEVEL[id] || (deg[id] ? 3 : 4), big = lv === 1; // 4: today's stations along a line
     stnEls[id] = {
       lv: lv,
-      dot: el('circle', { class: 'stn' }, gStn),
+      dot: el('circle', { class: 'stn' + (lv === 4 ? ' halt' : '') }, gStn),
       lbl: el('text', { class: 'lbl' + (big ? ' big' : '') }, gLbl),
       big: big,
     };
@@ -205,28 +207,60 @@
   var apply = function () {
     svg.setAttribute('viewBox', vb.x + ' ' + vb.y + ' ' + vb.w + ' ' + vb.h);
     var k = scale(), z = 1 / k; // one screen pixel in map units
-    var w = Math.min(7, Math.max(3.6, 3.6 * Math.sqrt(k))) * z;
+    var w = (MOBILE.matches ? Math.min(6, Math.max(3, 3 * Math.sqrt(k))) : Math.min(10, Math.max(5, 5 * Math.sqrt(k)))) * z;
     gSec.querySelectorAll('.sec').forEach(function (p) { p.style.strokeWidth = w.toFixed(3); });
     draw(+w.toFixed(4));
     borderEl.style.strokeWidth = (1.4 * z).toFixed(3);
     borderEl.style.strokeDasharray = (6 * z).toFixed(3) + ' ' + (4 * z).toFixed(3);
     gSec.querySelectorAll('.sec.planned').forEach(function (p) { p.style.strokeDasharray = (w * 1.4).toFixed(3) + ' ' + (w * 0.9).toFixed(3); });
     gHit.querySelectorAll('.hit').forEach(function (p) { p.style.strokeWidth = (14 * z).toFixed(3); });
-    // zoom relative to the whole view: more names as you get closer
-    var rel = vb.w ? home.w / vb.w : 1, maxLv = rel > 4 ? 3 : rel > 1.7 ? 2 : 1, fs = 12 * z;
-    Object.keys(stnEls).forEach(function (id) {
-      var e = stnEls[id], s = stn[id];
-      e.dot.setAttribute('r', (e.big ? 4 : 2.8) * z);
-      e.dot.style.display = e.on && (e.lv <= maxLv || maxLv > 1) ? '' : 'none';
-      e.dot.style.strokeWidth = 1.2 * z;
-      e.lbl.setAttribute('font-size', (e.big ? fs * 1.1 : fs).toFixed(3));
-      e.lbl.setAttribute('x', s.xy[0] + 5 * z);
-      e.lbl.setAttribute('y', s.xy[1] - 4 * z);
-      e.lbl.style.strokeWidth = 3 * z;
-      e.lbl.style.display = e.on && e.lv <= maxLv ? '' : 'none';
-      e.lbl.textContent = SHORT[id] && maxLv === 1 ? SHORT[id] : s.name;
-    });
+    placeLabels(z, w);
   };
+  // Station names: every open station gets one where it fits. In order of importance (main towns, junctions, the
+  // rest, today's stations along the lines) each name tries the right, the left, above and below its station and
+  // takes the first place that overlaps no name already placed. On phones only the main towns get names, and the
+  // stations along the lines are not drawn.
+  var labelsKey = '';
+  function placeLabels(z, w) {
+    var key = z.toFixed(5) + (MOBILE.matches ? 'm' : 'd');
+    if (key === labelsKey) return;
+    labelsKey = key;
+    var rel = vb.w ? home.w / vb.w : 1, mob = MOBILE.matches;
+    var fs = (mob ? 11 : 11.5) * z, boxes = [];
+    var ids = Object.keys(stnEls).filter(function (id) { return stnEls[id].on; });
+    ids.sort(function (a, b) { return stnEls[a].lv - stnEls[b].lv || (deg[b] || 0) - (deg[a] || 0); });
+    var hit = function (b) { for (var i = 0; i < boxes.length; i++) { var o = boxes[i]; if (b[0] < o[2] && b[2] > o[0] && b[1] < o[3] && b[3] > o[1]) return true; } return false; };
+    Object.keys(stnEls).forEach(function (id) { var e = stnEls[id]; e.lbl.style.display = 'none'; e.dot.style.display = 'none'; });
+    ids.forEach(function (id) {
+      var e = stnEls[id], p = stn[id].xy, halt = e.lv === 4;
+      if (mob && (halt || (e.lv > 2 && rel < 2.5) || (e.lv > 1 && rel < 1.4))) { if (e.lv <= 2) { e.dot.style.display = ''; sizeDot(e, z, w); } return; }
+      e.dot.style.display = '';
+      sizeDot(e, z, w);
+      var name = SHORT[id] && rel < 1.6 ? SHORT[id] : stn[id].name;
+      var f = e.big ? fs * 1.12 : halt ? fs * 0.92 : fs, tw = name.length * f * 0.55, th = f * 1.05, g = w * 0.9 + 3 * z;
+      var cands = [[g, -th * 0.3, 'start'], [-g, -th * 0.3, 'end'], [0, -g - th * 0.25, 'middle'], [0, g + th * 0.95, 'middle']];
+      for (var c = 0; c < cands.length; c++) {
+        var dx = cands[c][0], dy = cands[c][1], an = cands[c][2];
+        var x0 = an === 'start' ? p[0] + dx : an === 'end' ? p[0] + dx - tw : p[0] - tw / 2;
+        var y1 = p[1] + dy + th * 0.35, b = [x0 - z, y1 - th, x0 + tw + z, y1 + z];
+        if (hit(b)) continue;
+        boxes.push(b);
+        e.lbl.textContent = name;
+        e.lbl.setAttribute('x', (an === 'middle' ? p[0] : p[0] + dx).toFixed(2));
+        e.lbl.setAttribute('y', (p[1] + dy + th * 0.35).toFixed(2));
+        e.lbl.setAttribute('text-anchor', an);
+        e.lbl.setAttribute('font-size', f.toFixed(3));
+        e.lbl.style.strokeWidth = 3 * z;
+        e.lbl.style.display = '';
+        return;
+      }
+    });
+  }
+  function sizeDot(e, z, w) {
+    e.dot.setAttribute('r', (e.lv === 4 ? w * 0.34 : e.big ? w * 0.62 : w * 0.5).toFixed(3));
+    e.dot.style.strokeWidth = (e.lv === 4 ? w * 0.22 : w * 0.3).toFixed(3);
+  }
+  MOBILE.addEventListener && MOBILE.addEventListener('change', function () { labelsKey = ''; apply(); });
   var zoomAt = function (f, cx, cy) {
     var r = svg.getBoundingClientRect();
     var mx = vb.x + ((cx - r.left) / r.width) * vb.w, my = vb.y + ((cy - r.top) / r.height) * vb.h;
@@ -293,6 +327,7 @@
       s.el.setAttribute('stroke', comp[c] ? comp[c].color : '#888');
       s.el.classList.toggle('closed', !open);
       s.el.classList.toggle('dim', !!hl && c !== hl);
+      if (open && !s.planned) (s.halts || []).forEach(function (id) { onStn[id] = 1; });
       if (open && s.planned) { planned += s.km; s.stations.forEach(function (id) { onStn[id] = 1; }); }
       else if (open) {
         openNow.add(s.id);
@@ -302,6 +337,7 @@
       }
     });
     prevOpen = openNow;
+    labelsKey = '';
     Object.keys(stnEls).forEach(function (id) {
       var e = stnEls[id];
       e.on = !!onStn[id];

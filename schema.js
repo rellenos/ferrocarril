@@ -115,6 +115,8 @@ window.makeSchema = function (B, R, proj) {
     paths[s.id] = out;
   });
   later.forEach(function (x) { if (!pos[x[0]]) pos[x[0]] = nearestOn(warped[x[0]], x[1]); });
+  // today's stations along each section (halts): on its line, at the point nearest to their real place
+  secs.forEach(function (s) { (s.halts || []).forEach(function (id) { if (!pos[id] && warped[id]) pos[id] = nearestOn(warped[id], paths[s.id]); }); });
 
   // ---------- outline ----------
   var parse = function (d) {
@@ -262,7 +264,6 @@ window.makeSchema = function (B, R, proj) {
   var grow = function (p) { minX = Math.min(minX, p[0]); minY = Math.min(minY, p[1]); maxX = Math.max(maxX, p[0]); maxY = Math.max(maxY, p[1]); };
 
   Object.keys(pos).forEach(function (id) { grow(pos[id]); });
-  ring.forEach(grow);
-  minX -= 10; maxX += 10; minY -= 10; maxY += 10;
+  minX -= 12; maxX += 40; minY -= 12; maxY += 12; // room for the names on the right
   return { pos: pos, paths: paths, land: land, border: border, sea: sea, box: { x: minX, y: minY, w: maxX - minX, h: maxY - minY } };
 };

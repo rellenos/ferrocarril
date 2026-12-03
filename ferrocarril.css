@@ -1,7 +1,7 @@
 /* Camins de ferro: a side panel (year, companies, details) and the map with the timeline below it. */
 :root {
   --bg: #f6f6f4; --card: #ffffff; --text: #1b1d21; --muted: #646a74; --line: #e3e3df; --accent: #c8102e; --chip: #f0f0ed;
-  --sea: #dbe8f2; --land: #fbfaf6; --out: #e4e1d8; --land-line: #cfcabd; --border: #a8a294; --label: #2b2e33; --halo: #fbfaf6;
+  --sea: #dbe8f2; --land: #fbfaf6; --out: #e4e1d8; --land-line: #cfcabd; --border: #a8a294; --label: #2b2e33; --halo: #fbfaf6; --stn-ring: #2b2e33;
   --font-display: "Barlow Condensed", "Arial Narrow", system-ui, sans-serif;
   --font-body: Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   color-scheme: light;
@@ -9,7 +9,7 @@
 @media (prefers-color-scheme: dark) {
   :root {
     --bg: #121417; --card: #1a1d22; --text: #e8e9ec; --muted: #9aa0aa; --line: #2b2f36; --accent: #ff5a70; --chip: #23272e;
-    --sea: #0d151d; --land: #222831; --out: #15181d; --land-line: #3d4450; --border: #6b7380; --label: #e3e6ea; --halo: #222831;
+    --sea: #0d151d; --land: #222831; --out: #15181d; --land-line: #3d4450; --border: #6b7380; --label: #e3e6ea; --halo: #222831; --stn-ring: #11141a;
     color-scheme: dark;
   }
 }
@@ -19,11 +19,11 @@ a { color: inherit; }
 button { font: inherit; color: inherit; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 6px; }
 
-.app { display: grid; grid-template-columns: 340px minmax(0, 1fr); height: 100dvh; }
+.app { display: grid; grid-template-columns: 300px minmax(0, 1fr); height: 100dvh; }
 .side { overflow-y: auto; padding: 22px 22px 18px; border-right: 1px solid var(--line); background: var(--card); display: flex; flex-direction: column; gap: 20px; }
 .back { color: var(--muted); text-decoration: none; font-size: 14px; }
 .back:hover { color: var(--text); }
-h1 { font-family: var(--font-display); font-weight: 700; font-size: 44px; line-height: .9; margin: 10px 0 8px; }
+h1 { font-family: var(--font-display); font-weight: 700; font-size: 38px; line-height: .9; margin: 10px 0 8px; }
 h1 span { color: var(--accent); }
 .sub { margin: 0; color: var(--muted); }
 h2 { font-family: var(--font-display); font-size: 17px; letter-spacing: .07em; text-transform: uppercase; color: var(--muted); margin: 0 0 8px; font-weight: 600; }
@@ -75,7 +75,8 @@ body.future .year::after { content: "previst"; display: block; font-family: var(
 #map .sec.new { animation: grow .9s ease-out; }
 @keyframes grow { from { stroke-dashoffset: var(--len); stroke-dasharray: var(--len); } to { stroke-dashoffset: 0; stroke-dasharray: var(--len); } }
 #map .hit { fill: none; stroke: transparent; cursor: pointer; }
-#map .stn { fill: var(--land); stroke: var(--label); }
+#map .stn { fill: #fff; stroke: var(--stn-ring); }
+#map .stn.halt { fill: #fff; stroke: var(--stn-ring); }
 #map .lbl { font-family: var(--font-body); fill: var(--label); paint-order: stroke; stroke: var(--halo); stroke-linejoin: round; pointer-events: none; }
 #map .lbl.big { font-weight: 600; }
 
