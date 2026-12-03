@@ -24,7 +24,7 @@ On diverses línies comparteixen un tram es dibuixen en paral·lel. Els projecte
   hi queden lligades com al dibuix (per això les línies de la costa la segueixen) i cap altra estació no pot quedar al mar.
   La terra arriba fins a la vora de la vista, sense fronteres; el mar en blau.
 - `ferrocarril.js`: el visor (SVG, zoom i arrossegament sense sortir del mapa, línia de temps amb fletxes ‹ › i tecles ← → per anar d'any en any i amb els fets marcats amb punts (en passar-hi es llegeixen, en clicar-hi s'hi salta), colors per companyia, per ample de via, per electrificació o per «canvis» (què s'ha obert i tancat l'últim any o els últims 10 o 25 anys) amb la llegenda i els km de cada un, fitxa del tram).
-- `rodalies.js`: les línies de Rodalies d'avui (R1, R2… RT, RG1, RL) amb el seu color i les estacions per on passen. Capa opcional: el visor troba la via entre aquestes estacions pels trams oberts avui d'ample ibèric i les dibuixa una al costat de l'altra; triar un altre any la treu.
+- `rodalies.js`: les línies de Rodalies d'avui (R1, R2… RT, RG1, RL) amb el seu color i les estacions per on passen. Capa opcional: `routeRodalies` hi troba la via entre aquestes estacions pels trams oberts avui d'ample ibèric (més els enllaços d'avui sense any d'obertura conegut, com el túnel de la Meridiana i el ramal de Glòries, que només surten en aquesta capa) i el visor les dibuixa una al costat de l'altra, més primes, ordenades dins de cada feix segons cap on giren en separar-se perquè no es creuïn sense motiu; triar un altre any la treu.
 
 
 Web estàtica, sense compilació: GitHub Pages serveix la branca `main` tal qual. Abans era a `deiyx.cat/ferrocarril` (repo rellenos.github.io), d'on ve l'historial.

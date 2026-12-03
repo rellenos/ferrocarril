@@ -103,80 +103,13 @@
   });
 
   // ---------- today's Rodalies lines (an optional layer) ----------
-  // Each line runs from station to station along the drawn sections that are open today on Iberian gauge (the track
-  // Rodalies trains use): between the stations listed in rodalies.js the shortest way through that network is taken.
+  // each line's way through the diagram comes from rodalies.js; here every piece of it becomes a path like a section's
   var services = (function () {
-    var at = function (pl, p) { // distance along the polyline of its point nearest to p
-      var best = 0, bd = Infinity, acc = 0;
-      for (var i = 1; i < pl.length; i++) {
-        var a = pl[i - 1], b = pl[i], vx = b[0] - a[0], vy = b[1] - a[1], L = Math.hypot(vx, vy), L2 = L * L || 1e-9;
-        var t = Math.max(0, Math.min(1, ((p[0] - a[0]) * vx + (p[1] - a[1]) * vy) / L2));
-        var d = Math.hypot(p[0] - a[0] - vx * t, p[1] - a[1] - vy * t);
-        if (d < bd - 1e-9) { bd = d; best = acc + t * L; }
-        acc += L;
-      }
-      return best;
-    };
-    var slice = function (pl, t0, t1) { // the piece of the polyline between two distances along it
-      var out = [], acc = 0, lo = Math.min(t0, t1), hi = Math.max(t0, t1);
-      var pt = function (i, t) { var a = pl[i - 1], b = pl[i], L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1; return [a[0] + (b[0] - a[0]) * t / L, a[1] + (b[1] - a[1]) * t / L]; };
-      for (var i = 1; i < pl.length; i++) {
-        var L = Math.hypot(pl[i][0] - pl[i - 1][0], pl[i][1] - pl[i - 1][1]);
-        if (acc + L >= lo && acc <= hi) {
-          if (!out.length) out.push(pt(i, Math.max(0, lo - acc)));
-          if (acc + L <= hi) out.push(pl[i].slice()); else { out.push(pt(i, hi - acc)); break; }
-        }
-        acc += L;
-      }
-      return t0 > t1 ? out.reverse() : out;
-    };
-    var adj = {};
-    sections.forEach(function (s) {
-      var open = s.opened <= TODAY && (s.closed == null || TODAY < s.closed) && !s.planned;
-      if (!open || gaugeAt(s, TODAY) !== 'iberian' || !SCH.order[s.id] || !SCH.paths[s.id]) return;
-      var pl = SCH.paths[s.id], ids = SCH.order[s.id].filter(function (id) { return SCH.pos[id] && stn[id]; });
-      var ts = ids.map(function (id) { return at(pl, SCH.pos[id]); });
-      for (var k = 1; k < ids.length; k++) {
-        var a = ids[k - 1], b = ids[k], km = hav(stn[a], stn[b]), geo = slice(pl, ts[k - 1], ts[k]);
-        (adj[a] = adj[a] || []).push({ to: b, w: km + 0.01, km: km, pts: geo });
-        (adj[b] = adj[b] || []).push({ to: a, w: km + 0.01, km: km, pts: geo.slice().reverse() });
-      }
-    });
-    var path = function (from, to) { // Dijkstra
-      var dist = {}, prev = {}, done = {}, q = [from];
-      dist[from] = 0;
-      while (q.length) {
-        q.sort(function (x, y) { return dist[x] - dist[y]; });
-        var u = q.shift();
-        if (done[u]) continue;
-        done[u] = 1;
-        if (u === to) break;
-        (adj[u] || []).forEach(function (e) {
-          var nd = dist[u] + e.w;
-          if (dist[e.to] == null || nd < dist[e.to]) { dist[e.to] = nd; prev[e.to] = { from: u, e: e }; q.push(e.to); }
-        });
-      }
-      if (dist[to] == null) return null;
-      var steps = [];
-      for (var v = to; v !== from; v = prev[v].from) steps.unshift(prev[v]);
-      return steps;
-    };
     var out = [];
-    (window.RODALIES || []).forEach(function (line) {
-      line.km = 0; line.stops = {}; line.ends = {};
-      line.routes.forEach(function (via, r) {
-        var pts = [], push = function () { if (pts.length > 1) out.push({ id: line.id + ':' + r + ':' + out.length, line: line, cat: line.id, pts: pts }); pts = []; };
-        line.ends[via[0]] = 1; line.ends[via[via.length - 1]] = 1;
-        for (var k = 1; k < via.length; k++) {
-          var st = path(via[k - 1], via[k]);
-          if (!st) { push(); continue; }
-          st.forEach(function (x) {
-            line.stops[x.from] = 1; line.stops[x.e.to] = 1; line.km += x.e.km;
-            x.e.pts.forEach(function (p) { var l = pts[pts.length - 1]; if (!l || Math.abs(l[0] - p[0]) > 1e-6 || Math.abs(l[1] - p[1]) > 1e-6) pts.push(p); });
-          });
-        }
-        push();
-      });
+    (window.routeRodalies ? window.routeRodalies(SCH, R, TODAY) : []).forEach(function (r) {
+      var line = r.line;
+      line.km = r.km; line.stops = r.stops; line.ends = r.ends;
+      r.parts.forEach(function (pts, i) { out.push({ id: line.id + ':' + i, line: line, cat: line.id, pts: pts }); });
     });
     out.forEach(function (s) {
       s.el = el('path', { class: 'sec svc', stroke: s.line.color }, gSec);
@@ -318,6 +251,47 @@
         (groups[k] || (groups[k] = [])).push(s);
       }
     });
+    // Rodalies lines: in each bundle the lines go side by side in the order that needs no crossing where they part:
+    // the one that turns off furthest to the right (after the stretch, or before it going backwards) on the right
+    if (rodOn) {
+      var pk = function (p) { return p[0].toFixed(1) + ',' + p[1].toFixed(1); };
+      var turnAt = function (a, b, c) { // signed angle of the turn at b, positive to the right (y grows downwards)
+        var ux = b[0] - a[0], uy = b[1] - a[1], vx = c[0] - b[0], vy = c[1] - b[1];
+        return Math.atan2(ux * vy - uy * vx, ux * vx + uy * vy);
+      };
+      var side = function (S, T, p0, p1) { // walking on from p0→p1: > 0 if line S parts from T to the right
+        var prev = p0, cur = p1;
+        for (var j = 0; ; j++) {
+          var a = S[j], b = T[j];
+          if (!a && !b) return 0;
+          if (!a) return -turnAt(prev, cur, b);
+          if (!b) return turnAt(prev, cur, a);
+          if (pk(a) === pk(b)) { prev = cur; cur = a; continue; }
+          return turnAt(prev, cur, a) - turnAt(prev, cur, b);
+        }
+      };
+      vis.forEach(function (s, i) { s.ord = i; s.sk = s.spts.map(pk); });
+      Object.keys(groups).forEach(function (k) {
+        var g = groups[k];
+        if (g.length < 2) return;
+        var AB = k.split('|'), A, B;
+        var dirs = g.map(function (s) { // what each line does after the stretch (fwd) and before it (bwd), from A to B
+          for (var i = 1; i < s.sk.length; i++) {
+            if (s.sk[i - 1] === AB[0] && s.sk[i] === AB[1]) { A = s.spts[i - 1]; B = s.spts[i]; return { s: s, fwd: s.spts.slice(i + 1), bwd: s.spts.slice(0, i - 1).reverse() }; }
+            if (s.sk[i - 1] === AB[1] && s.sk[i] === AB[0]) { A = s.spts[i]; B = s.spts[i - 1]; return { s: s, fwd: s.spts.slice(0, i - 1).reverse(), bwd: s.spts.slice(i + 1) }; }
+          }
+          return { s: s, fwd: [], bwd: [] };
+        });
+        dirs.sort(function (x, y) {
+          var f = side(x.fwd, y.fwd, A, B);
+          if (Math.abs(f) > 1e-6) return f;
+          var b = side(x.bwd, y.bwd, B, A);
+          if (Math.abs(b) > 1e-6) return -b;
+          return x.s.ord - y.s.ord;
+        });
+        groups[k] = dirs.map(function (d) { return d.s; });
+      });
+    }
     var gap = w * 1.08;
     vis.forEach(function (s) {
       var P = s.spts, offs = [];
@@ -376,6 +350,7 @@
     svg.setAttribute('viewBox', vb.x + ' ' + vb.y + ' ' + vb.w + ' ' + vb.h);
     var k = scale(), z = 1 / k; // one screen pixel in map units
     var w = (MOBILE.matches ? Math.min(6, Math.max(3, 3 * Math.sqrt(k))) : Math.min(10, Math.max(5, 5 * Math.sqrt(k)))) * z;
+    if (rodOn) w *= 0.7; // up to a dozen lines share the tracks into Barcelona: thinner, so the bundles fit
     gSec.querySelectorAll('.sec').forEach(function (p) { p.style.strokeWidth = w.toFixed(3); });
     draw(+w.toFixed(4));
     borderEl.style.strokeWidth = (1.4 * z).toFixed(3);
@@ -527,7 +502,7 @@
     if (rodOn) { // only the stations the lines call at; the line ends count as termini
       onStn = {}; ends = {}; through = {};
       (window.RODALIES || []).forEach(function (line) {
-        Object.keys(line.stops).forEach(function (id) { onStn[id] = 1; if (line.ends[id]) ends[id] = (ends[id] || 0) + 1; else through[id] = 1; });
+        line.stops.forEach(function (id) { onStn[id] = 1; if (line.ends[id]) ends[id] = (ends[id] || 0) + 1; else through[id] = 1; });
       });
     }
     labelsKey = '';
