@@ -376,6 +376,7 @@
   var fmt = function (n) { return new Intl.NumberFormat('ca').format(Math.round(n)); };
   function render() {
     $('year').textContent = year;
+    slider.style.setProperty('--f', ((year - MIN) / (MAX - MIN)).toFixed(4));
     document.querySelectorAll('.step').forEach(function (b) { b.disabled = +b.dataset.step < 0 ? year <= MIN : year >= MAX; });
     document.body.classList.toggle('future', year > TODAY);
     var showClosed = $('show-closed').checked, km = {}, total = 0, planned = 0, openNow = new Set();
