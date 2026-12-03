@@ -28,6 +28,31 @@
   var SCH = window.makeSchema(B, R, proj);
   var mode = 'esquema';
 
+  // colour by company (who owned it that year), by gauge or by electrification
+  var GAUGES = {
+    iberian: { name: 'Ample ibèric', note: '1.668 mm · la xarxa principal', color: '#d1495b', text: 'ample ibèric (1.668 mm)' },
+    standard: { name: 'Ample internacional', note: '1.435 mm · alta velocitat, FGC del Vallès', color: '#2e86ab', text: 'ample internacional (1.435 mm)' },
+    metre: { name: 'Via mètrica', note: '1.000 mm · FGC Llobregat–Anoia, carrilets', color: '#e09f3e', text: 'via mètrica (1.000 mm)' },
+    narrow: { name: 'Via estreta de 750 mm', note: 'carrilets de Girona i del Berguedà', color: '#4f9d69', text: 'via estreta de 750 mm' }
+  };
+  var ELEC = {
+    yes: { name: 'Electrificada', note: 'trens elèctrics', color: '#1f7ae0' },
+    no: { name: 'Sense electrificar', note: 'vapor, després dièsel', color: '#9a6a44' }
+  };
+  var gaugeAt = function (sec, y) { return sec.gaugeBefore && y < sec.gaugeBefore.until ? sec.gaugeBefore.gauge : sec.gauge; };
+  var colorBy = 'comp';
+  try { var cb = localStorage.getItem('rail-color-by'); if (cb === 'gauge' || cb === 'elec') colorBy = cb; } catch (err) {}
+  var catAt = function (sec, y) {
+    if (colorBy === 'gauge') return gaugeAt(sec, y);
+    if (colorBy === 'elec') return sec.electrified != null && y >= sec.electrified ? 'yes' : 'no';
+    return ownerAt(sec, y);
+  };
+  var catInfo = function (k) {
+    if (colorBy === 'gauge') return GAUGES[k] || { name: k, color: '#888' };
+    if (colorBy === 'elec') return ELEC[k];
+    var c = comp[k] || { name: k, color: '#888' };
+    return { name: c.short || c.name, note: c.short && c.short !== c.name ? c.name : '', color: c.color };
+  };
   var ownerAt = function (sec, y) {
     for (var i = 0; i < sec.owners.length; i++) {
       var o = sec.owners[i];
@@ -173,7 +198,7 @@
       s.spts = out;
     });
     // a stable order inside a bundle: by company, then by section
-    vis.sort(function (a, b) { return (a.comp || '').localeCompare(b.comp || '') || a.id.localeCompare(b.id); });
+    vis.sort(function (a, b) { return (a.cat || '').localeCompare(b.cat || '') || a.id.localeCompare(b.id); });
     vis.forEach(function (s) {
       for (var i = 1; i < s.spts.length; i++) {
         var k = key(s.spts[i - 1], s.spts[i])[0];
@@ -353,11 +378,11 @@
       s.el.style.display = visible ? '' : 'none';
       s.hit.style.display = visible ? '' : 'none';
       if (!visible) return;
-      var c = ownerAt(s, Math.min(year, gone ? s.closed - 1 : year));
-      if (s.comp !== c) bundlesDirty = true;
-      s.comp = c;
+      var yc = Math.min(year, gone ? s.closed - 1 : year), c = catAt(s, yc);
+      if (s.cat !== c) bundlesDirty = true;
+      s.cat = c;
       s.el.classList.toggle('planned', !!s.planned);
-      s.el.setAttribute('stroke', comp[c] ? comp[c].color : '#888');
+      s.el.setAttribute('stroke', catInfo(c).color);
       s.el.classList.toggle('closed', !open);
       s.el.classList.toggle('dim', !!hl && c !== hl);
       if (open && !s.planned) (s.halts || []).forEach(function (id) { onStn[id] = 1; });
@@ -381,11 +406,13 @@
     var ev = null;
     for (var i = 0; i < events.length; i++) if (events[i].year <= year) ev = events[i];
     $('event').innerHTML = ev ? (ev.year === year ? '' : '<small>' + ev.year + ' · </small>') + escapeHtml(ev.text) : '';
-    // legend: companies that own something this year, by length
-    var ids = Object.keys(km).sort(function (a, b) { return km[b] - km[a]; });
+    // legend: what each colour means this year, with its length (companies by length, the rest in their own order)
+    var order = colorBy === 'gauge' ? Object.keys(GAUGES) : colorBy === 'elec' ? Object.keys(ELEC) : null;
+    var ids = order ? order.filter(function (k) { return km[k]; }) : Object.keys(km).sort(function (a, b) { return km[b] - km[a]; });
+    $('legend-title').textContent = colorBy === 'gauge' ? 'Ample de via' : colorBy === 'elec' ? 'Electrificació' : 'Companyies';
     $('legend').innerHTML = ids.length ? ids.map(function (id) {
-      var c = comp[id] || { name: id, color: '#888' };
-      return '<li data-c="' + id + '"' + (hl === id ? ' class="on"' : '') + '><i style="background:' + c.color + '"></i><span class="nm">' + escapeHtml(c.short || c.name) + (c.short && c.short !== c.name ? '<small>' + escapeHtml(c.name) + '</small>' : '') + '</span><span class="km">' + fmt(km[id]) + ' km</span></li>';
+      var c = catInfo(id);
+      return '<li data-c="' + id + '"' + (hl === id ? ' class="on"' : '') + '><i style="background:' + c.color + '"></i><span class="nm">' + escapeHtml(c.name) + (c.note ? '<small>' + escapeHtml(c.note) + '</small>' : '') + '</span><span class="km">' + fmt(km[id]) + ' km</span></li>';
     }).join('') : '<span class="empty">Encara no hi ha cap línia.</span>';
     apply();
     if (selected) showInfo(selected);
@@ -395,6 +422,14 @@
   $('legend').addEventListener('mouseover', function (e) { var li = e.target.closest('li'); if (li) { hl = li.dataset.c; render(); } });
   $('legend').addEventListener('mouseleave', function () { hl = null; render(); });
   $('show-closed').addEventListener('change', render);
+  var setColorBy = function (by) {
+    colorBy = by; hl = null;
+    try { localStorage.setItem('rail-color-by', by); } catch (err) {}
+    document.querySelectorAll('.colorby button').forEach(function (b) { b.setAttribute('aria-pressed', b.dataset.by === by ? 'true' : 'false'); });
+    render();
+  };
+  document.querySelectorAll('.colorby button').forEach(function (b) { b.addEventListener('click', function () { setColorBy(b.dataset.by); }); });
+  document.querySelectorAll('.colorby button').forEach(function (b) { b.setAttribute('aria-pressed', b.dataset.by === colorBy ? 'true' : 'false'); });
   // stations: all of them, or only the main ones and the termini (remembered on this device; phones start with few)
   try { var keep = localStorage.getItem('rail-all-stations'); if (keep != null) $('all-stations').checked = keep === '1'; else if (MOBILE.matches) $('all-stations').checked = false; } catch (err) { if (MOBILE.matches) $('all-stations').checked = false; }
   $('all-stations').addEventListener('change', function () { try { localStorage.setItem('rail-all-stations', this.checked ? '1' : '0'); } catch (err) {} labelsKey = ''; apply(); });
@@ -412,7 +447,7 @@
   function showInfo(s) {
     var box = $('info'), from = stn[s.stations[0]].name, to = stn[s.stations[s.stations.length - 1]].name;
     box.innerHTML = '<button class="close" type="button" aria-label="Tanca">×</button><h3>' + escapeHtml(s.line) + '</h3>'
-      + '<p>' + escapeHtml(from + ' – ' + to) + ' · ' + fmt(s.km) + ' km · ' + (s.gauge === 'metre' ? 'via mètrica' : s.gauge === 'iberian' ? 'ample ibèric' : 'altre ample') + '</p>'
+      + '<p>' + escapeHtml(from + ' – ' + to) + ' · ' + fmt(s.km) + ' km · ' + (GAUGES[gaugeAt(s, year)] || { text: '' }).text + (s.gaugeBefore ? ' (' + GAUGES[s.gaugeBefore.gauge].text + ' fins al ' + s.gaugeBefore.until + ')' : '') + '</p>'
       + (s.planned ? '<p><b>Previst per al ' + s.opened + '</b> · ' + escapeHtml(s.status || 'projectat') + '</p>' : '<p>Obert el ' + s.opened + (s.closed ? ', tancat el ' + s.closed : '') + (s.electrified ? ', electrificat el ' + s.electrified : '') + '.</p>')
       + (s.note ? '<p>' + escapeHtml(s.note) + '</p>' : '')
       + '<ol>' + s.owners.map(function (o) {

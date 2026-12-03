@@ -6,7 +6,8 @@ Història del ferrocarril a Catalunya amb un control lliscant d'anys (1848–202
 que n'era propietària aquell any: les primeres companyies, RENFE (1941), FGC (1979), Adif (2005).
 On diverses línies comparteixen un tram es dibuixen en paral·lel. Els projectes (`planned: true`, amb `status`) surten en ratllat.
 
-- `data.js`: companyies, estacions (WGS84), trams (obertura, tancament, electrificació, propietaris successius, font) i
+- `data.js`: companyies, estacions (WGS84), trams (obertura, tancament, ample de via — ibèric, internacional, mètric o de 750 mm —, electrificació,
+  propietaris successius, font) i
   fites. Recopilat de fonts públiques (Viquipèdia, Trenscat, cronologies de la FCMAF); cada tram en porta la URL.
 - Estacions d'avui (`halts` a cada tram): totes les de Rodalies, Renfe i FGC, tretes de l'índex GTFS de Xarxa i assignades al
   tram més proper; surten quan el tram és obert. L'interruptor «Totes les estacions» les amaga i deixa només les ciutats
@@ -22,7 +23,7 @@ On diverses línies comparteixen un tram es dibuixen en paral·lel. Els projecte
   costats conserven la direcció i només s'allarguen o s'escurcen per encaixar amb el plànol. Les estacions de vora mar
   hi queden lligades com al dibuix (per això les línies de la costa la segueixen) i cap altra estació no pot quedar al mar.
   La terra arriba fins a la vora de la vista, sense fronteres; el mar en blau.
-- `ferrocarril.js`: el visor (SVG, zoom i arrossegament sense sortir del mapa, línia de temps amb fletxes ‹ › i tecles ← → per anar d'any en any, llegenda amb km per companyia, fitxa del tram).
+- `ferrocarril.js`: el visor (SVG, zoom i arrossegament sense sortir del mapa, línia de temps amb fletxes ‹ › i tecles ← → per anar d'any en any, colors per companyia, per ample de via o per electrificació amb la llegenda i els km de cada un, fitxa del tram).
 
 
 Web estàtica, sense compilació: GitHub Pages serveix la branca `main` tal qual. Abans era a `deiyx.cat/ferrocarril` (repo rellenos.github.io), d'on ve l'historial.

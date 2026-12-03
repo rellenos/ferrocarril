@@ -31,7 +31,12 @@
       <section class="info" id="info" hidden></section>
 
       <section class="legend-box">
-        <h2>Companyies</h2>
+        <div class="colorby" role="group" aria-label="Color de les línies">
+          <button type="button" data-by="comp">Companyia</button>
+          <button type="button" data-by="gauge">Ample</button>
+          <button type="button" data-by="elec">Electrificació</button>
+        </div>
+        <h2 id="legend-title">Companyies</h2>
         <ul class="legend" id="legend"></ul>
         <label class="check"><input type="checkbox" id="all-stations" checked> Totes les estacions</label>
         <label class="check"><input type="checkbox" id="show-closed"> Mostra les línies ja tancades</label>
