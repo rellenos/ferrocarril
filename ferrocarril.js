@@ -196,15 +196,25 @@
     });
   }
   layout();
-  var fit = function () {
-    var r = svg.getBoundingClientRect();
-    if (!r.width || !r.height) return;
-    // keep the aspect of the element: widen the box on the short side
-    var a = r.width / r.height, b = vb.w / vb.h;
-    if (a > b) { var nw = vb.h * a; vb.x -= (nw - vb.w) / 2; vb.w = nw; } else { var nh = vb.w / a; vb.y -= (nh - vb.h) / 2; vb.h = nh; }
+  // a box with the aspect of the element: widened on the short side
+  var fitBox = function (b) {
+    var r = svg.getBoundingClientRect(), o = Object.assign({}, b);
+    if (!r.width || !r.height) return o;
+    var a = r.width / r.height;
+    if (a > o.w / o.h) { var nw = o.h * a; o.x -= (nw - o.w) / 2; o.w = nw; } else { var nh = o.w / a; o.y -= (nh - o.h) / 2; o.h = nh; }
+    return o;
+  };
+  var fit = function () { vb = fitBox(vb); };
+  // the view never leaves the map: no zooming out past the whole of it, no dragging beyond its edges
+  var clampView = function () {
+    var lim = fitBox(home);
+    if (vb.w >= lim.w - 1e-6) { vb = lim; return; }
+    vb.x = Math.min(Math.max(vb.x, lim.x), lim.x + lim.w - vb.w);
+    vb.y = Math.min(Math.max(vb.y, lim.y), lim.y + lim.h - vb.h);
   };
   var scale = function () { var r = svg.getBoundingClientRect(); return r.width / vb.w; }; // px per map unit
   var apply = function () {
+    clampView();
     svg.setAttribute('viewBox', vb.x + ' ' + vb.y + ' ' + vb.w + ' ' + vb.h);
     var k = scale(), z = 1 / k; // one screen pixel in map units
     var w = (MOBILE.matches ? Math.min(6, Math.max(3, 3 * Math.sqrt(k))) : Math.min(10, Math.max(5, 5 * Math.sqrt(k)))) * z;
@@ -266,7 +276,7 @@
   var zoomAt = function (f, cx, cy) {
     var r = svg.getBoundingClientRect();
     var mx = vb.x + ((cx - r.left) / r.width) * vb.w, my = vb.y + ((cy - r.top) / r.height) * vb.h;
-    var nw = Math.min(home.w * 1.6, Math.max(40, vb.w / f)), k = nw / vb.w;
+    var nw = Math.max(40, vb.w / f), k = nw / vb.w;
     vb.x = mx - (mx - vb.x) * k; vb.y = my - (my - vb.y) * k; vb.w = nw; vb.h *= k;
     apply();
   };

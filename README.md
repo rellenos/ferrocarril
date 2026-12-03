@@ -13,12 +13,14 @@ On diverses línies comparteixen un tram es dibuixen en paral·lel. Els projecte
   principals i els finals de línia (es recorda al dispositiu). Els noms es col·loquen on caben (dreta, esquerra, dalt, baix) per ordre
   d'importància; al mòbil, només les ciutats principals.
 - `base.js`: el contorn de Catalunya projectat (generat a partir de `catalunya.geojson` de Xarxa).
-- `schema.js`: el plànol esquemàtic: amplia les zones denses (sobretot Barcelona); cada línia passa per les estacions
-  d'enllaç i per les que calen per seguir el recorregut real, amb trams a 0°/45°/90°; la resta d'estacions, al punt de la
-  línia més proper. Catalunya és una silueta dibuixada a mà amb uns quants punts clau (Aran, Andorra, Cap de Creus, golf de Roses, deltes
-  del Llobregat i de l'Ebre, frontera de Ponent), amb costats a 0°/45°/90°; la costa s'aparta mar endins fins que totes les
-  estacions queden a terra. Fronteres terrestres en ratllat, mar en blau, territoris veïns en gris.
-- `ferrocarril.js`: el visor (SVG, zoom i arrossegament, línia de temps, llegenda amb km per companyia, fitxa del tram).
+- `schema.js`: el plànol esquemàtic, que no és el mapa real. Els punts clau (finals de línia, enllaços i els que calen per
+  seguir el traçat) es col·loquen per mínims quadrats: cada tram conserva la direcció real, però la llargada depèn sobretot
+  de les parades que té. Així les zones denses (Barcelona, la costa) s'obren i les línies llargues i buides s'escurcen.
+  Després se separen els punts massa junts. Els trams es dibuixen a 0°/45°/90° i la resta d'estacions es reparteixen per igual
+  al llarg del seu tram. Catalunya és una silueta d'una dotzena de punts que es mouen com les estacions del voltant, amb
+  costats a 0°/45°/90°; cada costat s'acosta o s'allunya fins a quedar a prop de les estacions. Fronteres terrestres en
+  ratllat, mar en blau, territoris veïns en gris.
+- `ferrocarril.js`: el visor (SVG, zoom i arrossegament sense sortir del mapa, línia de temps, llegenda amb km per companyia, fitxa del tram).
 
 
 Web estàtica, sense compilació: GitHub Pages serveix la branca `main` tal qual. Abans era a `deiyx.cat/ferrocarril` (repo rellenos.github.io), d'on ve l'historial.

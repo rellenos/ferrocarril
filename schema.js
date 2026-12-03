@@ -1,35 +1,26 @@
-// Schematic layout for Camins de ferro: a network diagram instead of the real map.
-//   1. the projected positions are distorted so the dense areas get room (Barcelona most, then Tarragona–Reus,
-//      Girona, Manresa): each centre pushes points away with r' = r + a·s·(1 − e^(−r/s)), i.e. a magnification of
-//      1 + a near the centre that fades to a constant shift far away
-//   2. waypoints keep their distorted real position (snapped to a small grid): line ends, stations shared by several
-//      sections and, along each section, the stations needed to follow its real course (Douglas–Peucker, 7 units)
+// Schematic layout for Camins de ferro: a network diagram, not the real map.
+//   1. waypoints: the ends of every section, the stations shared by two or more sections and, along each section, the
+//      stations needed to follow its real course (Douglas–Peucker); consecutive waypoints of a section make an edge
+//   2. the waypoints are placed by least squares: every edge keeps the direction it has in reality but gets a length
+//      from the stops along it (more stops, longer) and only a little from its real length, so the busy areas (Barcelona,
+//      the coast) open up and the long empty lines shrink; a weak pull to the real map keeps the whole in place. Then
+//      waypoints that end up too close are pushed apart and the edges solved again, a few times
 //   3. between consecutive waypoints a line is drawn with one straight leg and one 45° leg (octilinear); of the two
-//      possible orders, the one closer to the real stations in between is kept
-//   4. the other stations go to the point of the line nearest to their real place
-//   5. the outline of Catalonia gets the same distortion, a strong simplification and the same 45° legs
-// window.makeSchema(BASE, RAIL, proj) → { pos: {stationId: [x, y]}, paths: {sectionId: [[x, y], ...]}, land, border, w, h }
+//      possible orders, the one closer to where the stations in between would fall is kept
+//   4. the other stations (and today's halts) are spread evenly along their stretch of line, in their real order
+//   5. the outline of Catalonia: a dozen key points moved like the stations around them, with sides at 0/45/90°
+// window.makeSchema(BASE, RAIL, proj) → { pos: {stationId: [x, y]}, paths: {sectionId: [[x, y], ...]}, land, border, sea, box }
 window.makeSchema = function (B, R, proj) {
   'use strict';
-  var C = [ // centres of magnification: [lat, lon, a, s (map units)]
-    [41.385, 2.16, 3, 44],
-    [41.39, 2.165, 2.5, 9], // the city itself: the termini and the links between them
-    [41.14, 1.18, 1.0, 22],
-    [41.98, 2.82, 0.9, 20],
-    [41.72, 1.83, 0.7, 18],
-  ].map(function (c) { var p = proj(c[0], c[1]); return { x: p[0], y: p[1], a: c[2], s: c[3] }; });
-  var warp = function (p) {
-    var dx = 0, dy = 0;
-    C.forEach(function (c) {
-      var vx = p[0] - c.x, vy = p[1] - c.y, r = Math.hypot(vx, vy);
-      if (r < 1e-6) return;
-      var k = (c.a * c.s * (1 - Math.exp(-r / c.s))) / r;
-      dx += vx * k; dy += vy * k;
-    });
-    return [p[0] + dx, p[1] + dy];
-  };
   var GRID = 4;
   var snap = function (p) { return [Math.round(p[0] / GRID) * GRID, Math.round(p[1] / GRID) * GRID]; };
+  var segDist = function (p, a, b) {
+    var vx = b[0] - a[0], vy = b[1] - a[1], L2 = vx * vx + vy * vy || 1e-9;
+    var t = Math.max(0, Math.min(1, ((p[0] - a[0]) * vx + (p[1] - a[1]) * vy) / L2));
+    return Math.hypot(p[0] - a[0] - vx * t, p[1] - a[1] - vy * t);
+  };
+  var polyDist = function (p, pl) { var m = Infinity; for (var i = 1; i < pl.length; i++) m = Math.min(m, segDist(p, pl[i - 1], pl[i])); return m; };
+  var dist = function (a, b) { return Math.hypot(b[0] - a[0], b[1] - a[1]); };
 
   // octilinear route from a to b: straight leg then 45° leg (first) or the other way round (second)
   var routes = function (a, b) {
@@ -41,12 +32,6 @@ window.makeSchema = function (B, R, proj) {
     var m2 = [a[0] + diag[0], a[1] + diag[1]]; // diagonal first, then straight into b
     return [[a, m1, b], [a, m2, b]];
   };
-  var segDist = function (p, a, b) {
-    var vx = b[0] - a[0], vy = b[1] - a[1], L2 = vx * vx + vy * vy || 1e-9;
-    var t = Math.max(0, Math.min(1, ((p[0] - a[0]) * vx + (p[1] - a[1]) * vy) / L2));
-    return Math.hypot(p[0] - a[0] - vx * t, p[1] - a[1] - vy * t);
-  };
-  var polyDist = function (p, pl) { var m = Infinity; for (var i = 1; i < pl.length; i++) m = Math.min(m, segDist(p, pl[i - 1], pl[i])); return m; };
   // prev: direction of the line arriving at a; continuing in it avoids needless bends
   var dirOf = function (p, q) { var dx = q[0] - p[0], dy = q[1] - p[1], L = Math.hypot(dx, dy) || 1; return [dx / L, dy / L]; };
   var bestRoute = function (a, b, between, hubA, prev) {
@@ -61,15 +46,6 @@ window.makeSchema = function (B, R, proj) {
     if (!between.length) return hubA ? rs[0] : rs[1]; // the straight leg leaves the busier end
     return cost[0] <= cost[1] ? rs[0] : rs[1];
   };
-
-  // ---------- stations ----------
-  var stn = {}, warped = {};
-  R.stations.forEach(function (s) { stn[s.id] = s; warped[s.id] = warp(proj(s.lat, s.lon)); });
-  var secs = R.sections.filter(function (s) { return s.stations.every(function (id) { return stn[id]; }); });
-  // waypoints: the ends of every section, the stations shared by two or more sections, and along each section the
-  // stations needed to follow its real course within TOL (Douglas–Peucker). They keep their (warped) real place.
-  var TOL = 12, deg = {}, fixed = {};
-  secs.forEach(function (s) { s.stations.forEach(function (id) { deg[id] = (deg[id] || 0) + 1; }); });
   var dpKeep = function (pts, tol) {
     var keep = new Uint8Array(pts.length); keep[0] = keep[pts.length - 1] = 1;
     var st = [[0, pts.length - 1]];
@@ -80,43 +56,159 @@ window.makeSchema = function (B, R, proj) {
     }
     return keep;
   };
+
+  // ---------- stations and waypoints ----------
+  var stn = {}, geo = {};
+  // the real map, first opened up around the busiest places (Barcelona most): each centre pushes points away with
+  // r' = r + a·s·(1 − e^(−r/s)), a magnification of 1 + a near it that fades to a constant shift far away
+  var C = [[41.39, 2.16, 2.2, 40], [41.39, 2.165, 1.5, 10], [41.14, 1.18, 0.6, 20], [41.98, 2.82, 0.5, 18]]
+    .map(function (c) { var p = proj(c[0], c[1]); return { x: p[0], y: p[1], a: c[2], s: c[3] }; });
+  var warp = function (p) {
+    var dx = 0, dy = 0;
+    C.forEach(function (c) {
+      var vx = p[0] - c.x, vy = p[1] - c.y, r = Math.hypot(vx, vy);
+      if (r < 1e-6) return;
+      var k = (c.a * c.s * (1 - Math.exp(-r / c.s))) / r;
+      dx += vx * k; dy += vy * k;
+    });
+    return [p[0] + dx, p[1] + dy];
+  };
+  var place = function (lat, lon) { return warp(proj(lat, lon)); };
+  R.stations.forEach(function (s) { stn[s.id] = s; geo[s.id] = place(s.lat, s.lon); });
+  var secs = R.sections.filter(function (s) { return s.stations.every(function (id) { return stn[id]; }); });
+  var TOL = 14, deg = {}, fixed = {};
+  secs.forEach(function (s) { s.stations.forEach(function (id) { deg[id] = (deg[id] || 0) + 1; }); });
   secs.forEach(function (s) {
-    var keep = dpKeep(s.stations.map(function (id) { return warped[id]; }), TOL);
+    var keep = dpKeep(s.stations.map(function (id) { return geo[id]; }), TOL);
     s.stations.forEach(function (id, i) { if (keep[i] || deg[id] > 1) fixed[id] = 1; });
   });
-  var pos = {};
-  Object.keys(fixed).forEach(function (id) { pos[id] = snap(warped[id]); });
+  // every stop of a section in its real order: its stations and today's halts, each at its place along the real line
+  var stops = {};
+  secs.forEach(function (s) {
+    var line = s.stations.map(function (id) { return geo[id]; }), cum = [0];
+    for (var i = 1; i < line.length; i++) cum.push(cum[i - 1] + dist(line[i - 1], line[i]));
+    var at = function (p) { // distance along the real line of the point nearest to p
+      var best = 0, bd = Infinity;
+      for (var i = 1; i < line.length; i++) {
+        var a = line[i - 1], b = line[i], vx = b[0] - a[0], vy = b[1] - a[1], L2 = vx * vx + vy * vy || 1e-9;
+        var t = Math.max(0, Math.min(1, ((p[0] - a[0]) * vx + (p[1] - a[1]) * vy) / L2));
+        var d = Math.hypot(p[0] - a[0] - vx * t, p[1] - a[1] - vy * t);
+        if (d < bd) { bd = d; best = cum[i - 1] + t * Math.sqrt(L2); }
+      }
+      return best;
+    };
+    var list = s.stations.map(function (id, i) { return { id: id, t: cum[i], own: true }; });
+    (s.halts || []).forEach(function (id) { if (geo[id] && s.stations.indexOf(id) < 0) list.push({ id: id, t: at(geo[id]), own: false }); });
+    list.sort(function (a, b) { return a.t - b.t || (b.own - a.own); });
+    stops[s.id] = list;
+  });
+
+  // ---------- edges and least squares ----------
+  var nodes = Object.keys(fixed), ix = {};
+  nodes.forEach(function (id, i) { ix[id] = i; });
+  var edges = [], seen = {};
+  secs.forEach(function (s) {
+    var list = stops[s.id], prevI = -1, between = 0;
+    list.forEach(function (st) {
+      if (st.own && fixed[st.id]) {
+        if (prevI >= 0 && prevI !== ix[st.id]) {
+          var a = nodes[prevI], key = prevI < ix[st.id] ? prevI + '-' + ix[st.id] : ix[st.id] + '-' + prevI;
+          if (!seen[key]) {
+            seen[key] = 1;
+            var g = dist(geo[a], geo[st.id]), u = [(geo[st.id][0] - geo[a][0]) / (g || 1), (geo[st.id][1] - geo[a][1]) / (g || 1)];
+            edges.push({ a: prevI, b: ix[st.id], u: u, real: g, n: between });
+          }
+        }
+        prevI = ix[st.id]; between = 0;
+      } else between++;
+    });
+  });
+  // the length of an edge: a step per stop along it and a little from its real length
+  var U = 15;
+  edges.forEach(function (e) { e.L = Math.min(U * (1 + 0.6 * e.n) + 0.45 * e.real, U * 3 + e.real); });
+  var sumL = 0, sumR = 0;
+  edges.forEach(function (e) { sumL += e.L; sumR += e.real; });
+  var S = sumL / sumR; // the scale of the whole: the anchor pulls to the real map at this size
+  var P = nodes.map(function (id) { return [geo[id][0] * S, geo[id][1] * S]; });
+  var A = nodes.map(function (id) { return [geo[id][0] * S, geo[id][1] * S]; });
+  var adj = nodes.map(function () { return []; });
+  edges.forEach(function (e) { adj[e.a].push([e.b, e.u[0] * e.L, e.u[1] * e.L]); adj[e.b].push([e.a, -e.u[0] * e.L, -e.u[1] * e.L]); });
+  var LAMBDA = 0.02, DMIN = 30;
+  var solve = function (iters) {
+    for (var it = 0; it < iters; it++) {
+      for (var i = 0; i < P.length; i++) {
+        var sx = LAMBDA * A[i][0], sy = LAMBDA * A[i][1], w = LAMBDA;
+        adj[i].forEach(function (n) { sx += P[n[0]][0] - n[1]; sy += P[n[0]][1] - n[2]; w += 1; });
+        P[i] = [sx / w, sy / w];
+      }
+    }
+  };
+  // too close: push apart, and make the anchor of each moved point follow, so the next solve keeps the room
+  var spread = function () {
+    var moved = 0;
+    for (var i = 0; i < P.length; i++) for (var j = i + 1; j < P.length; j++) {
+      var dx = P[j][0] - P[i][0], dy = P[j][1] - P[i][1], d = Math.hypot(dx, dy);
+      if (d >= DMIN) continue;
+      if (d < 1e-6) { dx = 1; dy = 0; d = 1; }
+      var k = (DMIN - d) / 2 / d;
+      P[i] = [P[i][0] - dx * k, P[i][1] - dy * k]; P[j] = [P[j][0] + dx * k, P[j][1] + dy * k];
+      A[i] = [A[i][0] - dx * k, A[i][1] - dy * k]; A[j] = [A[j][0] + dx * k, A[j][1] + dy * k];
+      moved++;
+    }
+    return moved;
+  };
+  solve(1500);
+  for (var round = 0; round < 40; round++) { if (!spread()) break; solve(300); }
+  var pos = {}, taken = {};
+  nodes.forEach(function (id, i) {
+    var p = snap(P[i]);
+    while (taken[p[0] + ',' + p[1]]) p = [p[0] + GRID, p[1]]; // two waypoints in one cell: the next free one
+    taken[p[0] + ',' + p[1]] = 1;
+    pos[id] = p;
+  });
+
+  // any real point → the diagram: scaled real place plus the shift of the waypoints around it (inverse distance)
+  var shift = nodes.map(function (id) { return [pos[id][0] - geo[id][0] * S, pos[id][1] - geo[id][1] * S]; });
+  var field = function (g) {
+    var q = [g[0] * S, g[1] * S], sx = 0, sy = 0, sw = 0;
+    for (var i = 0; i < nodes.length; i++) {
+      var d2 = Math.pow(geo[nodes[i]][0] - g[0], 2) + Math.pow(geo[nodes[i]][1] - g[1], 2);
+      if (d2 < 1e-6) return pos[nodes[i]].slice();
+      var w = 1 / (d2 * d2);
+      sx += shift[i][0] * w; sy += shift[i][1] * w; sw += w;
+    }
+    return [q[0] + sx / sw, q[1] + sy / sw];
+  };
 
   // ---------- sections ----------
-  // between consecutive waypoints, one straight and one 45° leg (the order closer to the real stations between);
-  // the other stations go to the point of the line nearest to their real place
-  var paths = {}, later = [];
-  var nearestOn = function (p, pl) {
-    var best = null, bd = Infinity;
-    for (var i = 1; i < pl.length; i++) {
-      var a = pl[i - 1], b = pl[i], vx = b[0] - a[0], vy = b[1] - a[1], L2 = vx * vx + vy * vy || 1e-9;
-      var t = Math.max(0, Math.min(1, ((p[0] - a[0]) * vx + (p[1] - a[1]) * vy) / L2));
-      var q = [a[0] + vx * t, a[1] + vy * t], d = Math.hypot(p[0] - q[0], p[1] - q[1]);
-      if (d < bd) { bd = d; best = q; }
+  var paths = {};
+  var along = function (pl) { var c = [0]; for (var i = 1; i < pl.length; i++) c.push(c[i - 1] + dist(pl[i - 1], pl[i])); return c; };
+  var pointAt = function (pl, cum, t) {
+    for (var i = 1; i < pl.length; i++) if (cum[i] >= t || i === pl.length - 1) {
+      var f = cum[i] > cum[i - 1] ? (t - cum[i - 1]) / (cum[i] - cum[i - 1]) : 0;
+      return [pl[i - 1][0] + (pl[i][0] - pl[i - 1][0]) * f, pl[i - 1][1] + (pl[i][1] - pl[i - 1][1]) * f];
     }
-    return best;
+    return pl[0];
   };
   secs.forEach(function (s) {
-    var ids = s.stations, out = [], idx = [];
-    ids.forEach(function (id, i) { if (fixed[id]) idx.push(i); });
-    for (var k = 1; k < idx.length; k++) {
-      var i0 = idx[k - 1], i1 = idx[k], a = pos[ids[i0]], b = pos[ids[i1]];
-      var mids = ids.slice(i0 + 1, i1);
-      var prev = out.length > 1 ? dirOf(out[out.length - 2], out[out.length - 1]) : null;
-      var route = bestRoute(a, b, mids.map(function (id) { return warped[id]; }), (deg[ids[i0]] || 0) >= (deg[ids[i1]] || 0), prev);
-      mids.forEach(function (id) { later.push([id, route]); });
-      (out.length ? route.slice(1) : route).forEach(function (p) { out.push(p); });
-    }
-    paths[s.id] = out;
+    var list = stops[s.id], out = [], k0 = -1;
+    list.forEach(function (st, k) {
+      if (!(st.own && fixed[st.id])) return;
+      if (k0 >= 0) {
+        var a = pos[list[k0].id], b = pos[st.id], mids = list.slice(k0 + 1, k);
+        if (a[0] !== b[0] || a[1] !== b[1]) {
+          var prev = out.length > 1 ? dirOf(out[out.length - 2], out[out.length - 1]) : null;
+          var route = bestRoute(a, b, mids.map(function (m) { return field(geo[m.id]); }), (deg[list[k0].id] || 0) >= (deg[st.id] || 0), prev);
+          // the stops in between: evenly along this stretch, in their real order
+          var cum = along(route), total = cum[cum.length - 1];
+          mids.forEach(function (m, j) { if (!pos[m.id]) pos[m.id] = pointAt(route, cum, (total * (j + 1)) / (mids.length + 1)); });
+          (out.length ? route.slice(1) : route).forEach(function (p) { out.push(p); });
+        }
+      }
+      k0 = k;
+    });
+    paths[s.id] = out.length ? out : [pos[s.stations[0]], pos[s.stations[s.stations.length - 1]]];
   });
-  later.forEach(function (x) { if (!pos[x[0]]) pos[x[0]] = nearestOn(warped[x[0]], x[1]); });
-  // today's stations along each section (halts): on its line, at the point nearest to their real place
-  secs.forEach(function (s) { (s.halts || []).forEach(function (id) { if (!pos[id] && warped[id]) pos[id] = nearestOn(warped[id], paths[s.id]); }); });
 
   // ---------- outline ----------
   var parse = function (d) {
@@ -129,88 +221,24 @@ window.makeSchema = function (B, R, proj) {
     });
     return rings;
   };
-  var dp = function (pts, tol) {
-    if (pts.length < 3) return pts;
-    var keep = new Uint8Array(pts.length); keep[0] = keep[pts.length - 1] = 1;
-    var st = [[0, pts.length - 1]];
-    while (st.length) {
-      var ab = st.pop(), a = pts[ab[0]], b = pts[ab[1]], bi = -1, bd = tol;
-      for (var i = ab[0] + 1; i < ab[1]; i++) { var dd = segDist(pts[i], a, b); if (dd > bd) { bd = dd; bi = i; } }
-      if (bi >= 0) { keep[bi] = 1; st.push([ab[0], bi], [bi, ab[1]]); }
-    }
-    return pts.filter(function (_, i) { return keep[i]; });
-  };
-  // an outline with sides at 0/45/90°: the simplified ring, each side turned to the nearest of those angles about its
-  // middle, the corners where consecutive sides meet (sides that end up parallel merge into one)
-  var octi = function (pts, tol, closed) {
-    var w = pts.map(function (p) { return warp(p); });
-    var v;
-    if (closed) {
-      var far = 0, fd = 0;
-      w.forEach(function (p, i) { var dd = Math.hypot(p[0] - w[0][0], p[1] - w[0][1]); if (dd > fd) { fd = dd; far = i; } });
-      v = dp(w.slice(0, far + 1), tol).concat(dp(w.slice(far), tol).slice(1, -1));
-    } else v = dp(w, tol);
-    if (v.length < 2) return '';
-    var n = v.length, E = closed ? n : n - 1, sides = [];
-    for (var i = 0; i < E; i++) {
-      var p = v[i], q = v[(i + 1) % n], dx = q[0] - p[0], dy = q[1] - p[1];
-      var ang = Math.round(Math.atan2(dy, dx) / (Math.PI / 4)) * (Math.PI / 4);
-      var dir = [Math.cos(ang), Math.sin(ang)], m = [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2];
-      if (sides.length && Math.abs(sides[sides.length - 1].dir[0] * dir[1] - sides[sides.length - 1].dir[1] * dir[0]) < 1e-6) {
-        var last = sides[sides.length - 1]; // same direction as the previous side: one side through both middles
-        last.m = [(last.m[0] + m[0]) / 2, (last.m[1] + m[1]) / 2];
-        continue;
-      }
-      sides.push({ dir: dir, m: m });
-    }
-    if (closed && sides.length > 2) {
-      var f = sides[0], l = sides[sides.length - 1];
-      if (Math.abs(f.dir[0] * l.dir[1] - f.dir[1] * l.dir[0]) < 1e-6) { f.m = [(f.m[0] + l.m[0]) / 2, (f.m[1] + l.m[1]) / 2]; sides.pop(); }
-    }
-    var meet = function (s1, s2) {
-      var den = s1.dir[0] * s2.dir[1] - s1.dir[1] * s2.dir[0];
-      if (Math.abs(den) < 1e-9) return null;
-      var t = ((s2.m[0] - s1.m[0]) * s2.dir[1] - (s2.m[1] - s1.m[1]) * s2.dir[0]) / den;
-      return [s1.m[0] + s1.dir[0] * t, s1.m[1] + s1.dir[1] * t];
-    };
-    var out = [];
-    if (closed) {
-      if (sides.length < 3) return '';
-      for (var k = 0; k < sides.length; k++) { var c = meet(sides[(k + sides.length - 1) % sides.length], sides[k]); if (c) out.push(c); }
-    } else {
-      var proj1 = function (sd, p) { var t = (p[0] - sd.m[0]) * sd.dir[0] + (p[1] - sd.m[1]) * sd.dir[1]; return [sd.m[0] + sd.dir[0] * t, sd.m[1] + sd.dir[1] * t]; };
-      out.push(proj1(sides[0], v[0]));
-      for (var k2 = 1; k2 < sides.length; k2++) { var c2 = meet(sides[k2 - 1], sides[k2]); if (c2) out.push(c2); }
-      out.push(proj1(sides[sides.length - 1], v[v.length - 1]));
-    }
-    return 'M' + out.map(function (p) { return p[0].toFixed(1) + ' ' + p[1].toFixed(1); }).join('L') + (closed ? 'Z' : '');
-  };
   // ---------- the outline ----------
-  // Catalonia drawn by hand as a few dozen key points (lat, lon), clockwise: the border with France and Andorra west
-  // to east, the coast north to south (Cap de Creus, the gulf of Roses, the Llobregat delta, the Ebre delta) and the
-  // border with Aragó back north. They get the stations' distortion, then every side is turned to the nearest of
-  // 0/45/90° about its middle and the corners are where consecutive sides meet. Coast sides are pushed out to sea
-  // until the stations near them are on land.
+  // Catalonia as a dozen key points (lat, lon), clockwise: the border with France and Andorra west to east, the coast
+  // north to south (Cap de Creus, the Llobregat, Tarragona, the Ebre delta) and the border with Aragó back north. Each
+  // goes where the stations around it went; every side is turned to the nearest of 0/45/90° about its middle and the
+  // corners are where consecutive sides meet. Sides are pushed out until the stations near them are inside.
   var KEY = [
-    // north: Aran, Pallars, Andorra, Cerdanya, Albera
-    [42.86, 0.72, 'b'], [42.72, 0.98, 'b'], [42.67, 1.42, 'b'], [42.43, 1.42, 'b'], [42.43, 1.72, 'b'], [42.47, 1.98, 'b'],
-    [42.38, 2.32, 'b'], [42.42, 2.85, 'b'], [42.44, 3.17, 'c'],
-    // coast
-    [42.32, 3.32, 'c'], [42.24, 3.12, 'c'], [42.02, 3.22, 'c'], [41.85, 3.13, 'c'], [41.68, 2.80, 'c'], [41.38, 2.21, 'c'],
-    [41.28, 2.16, 'c'], [41.26, 1.96, 'c'], [41.22, 1.75, 'c'], [41.10, 1.25, 'c'], [41.05, 1.05, 'c'], [40.87, 0.80, 'c'],
-    [40.79, 0.76, 'c'], [40.72, 0.89, 'c'], [40.58, 0.66, 'c'], [40.62, 0.58, 'c'], [40.52, 0.50, 'b'],
-    // west: Sénia, Ports, Matarranya, Fraga, Lleida, Ribagorça
-    [40.62, 0.26, 'b'], [41.00, 0.22, 'b'], [41.30, 0.36, 'b'], [41.65, 0.33, 'b'], [41.95, 0.55, 'b'], [42.30, 0.66, 'b'],
-    [42.60, 0.70, 'b'],
+    [42.86, 0.72, 'b'], [42.55, 1.45, 'b'], [42.40, 2.10, 'b'], [42.44, 3.17, 'c'], [42.32, 3.32, 'c'], [41.68, 2.80, 'c'],
+    [41.30, 2.10, 'c'], [41.08, 1.20, 'c'], [40.72, 0.89, 'c'], [40.52, 0.50, 'b'], [40.62, 0.26, 'b'], [41.65, 0.33, 'b'],
+    [42.30, 0.66, 'b'],
   ];
-  var kp = KEY.map(function (k) { return warp(proj(k[0], k[1])); });
+  var kp = KEY.map(function (k) { return field(place(k[0], k[1])); });
   var sides = [];
   for (var ki = 0; ki < kp.length; ki++) {
     var p0 = kp[ki], p1 = kp[(ki + 1) % kp.length];
     var ang = Math.round(Math.atan2(p1[1] - p0[1], p1[0] - p0[0]) / (Math.PI / 4)) * (Math.PI / 4);
     sides.push({ dir: [Math.cos(ang), Math.sin(ang)], m: [(p0[0] + p1[0]) / 2, (p0[1] + p1[1]) / 2], a: p0, b: p1, coast: KEY[ki][2] === 'c' });
   }
-  // stations inside Catalonia (the real outline) keep the coast off them
+  // stations inside Catalonia (the real outline) keep every side off them
   var realRings = parse(B.land).map(function (r) { return r.pts; });
   var inside = function (p) {
     var c = false;
@@ -222,17 +250,17 @@ window.makeSchema = function (B, R, proj) {
     return c;
   };
   var home = Object.keys(pos).filter(function (id) { return inside(proj(stn[id].lat, stn[id].lon)); }).map(function (id) { return pos[id]; });
-  var MARGIN = 8;
+  // every side moves (out or in) until the nearest station along it is GAP away: the outline hugs the network
   sides.forEach(function (sd) {
-    if (!sd.coast) return;
-    var L = Math.hypot(sd.b[0] - sd.a[0], sd.b[1] - sd.a[1]), nx = -sd.dir[1], ny = sd.dir[0], push = 0; // (nx, ny) points inland
+    var L = Math.hypot(sd.b[0] - sd.a[0], sd.b[1] - sd.a[1]), nx = -sd.dir[1], ny = sd.dir[0], least = Infinity; // (nx, ny) points inland
+    var GAP = sd.coast ? 10 : 22;
     home.forEach(function (p) {
       var along = (p[0] - sd.m[0]) * sd.dir[0] + (p[1] - sd.m[1]) * sd.dir[1];
-      if (Math.abs(along) > L / 2 + MARGIN) return;
+      if (Math.abs(along) > L / 2 + GAP) return;
       var off = (p[0] - sd.m[0]) * nx + (p[1] - sd.m[1]) * ny;
-      if (off < MARGIN && off > -80) push = Math.max(push, MARGIN - off);
+      if (off > -120) least = Math.min(least, off);
     });
-    sd.m = [sd.m[0] - nx * push, sd.m[1] - ny * push];
+    if (least < Infinity) sd.m = [sd.m[0] + nx * (least - GAP), sd.m[1] + ny * (least - GAP)];
   });
   var meet = function (s1, s2) {
     var den = s1.dir[0] * s2.dir[1] - s1.dir[1] * s2.dir[0];
@@ -264,6 +292,7 @@ window.makeSchema = function (B, R, proj) {
   var grow = function (p) { minX = Math.min(minX, p[0]); minY = Math.min(minY, p[1]); maxX = Math.max(maxX, p[0]); maxY = Math.max(maxY, p[1]); };
 
   Object.keys(pos).forEach(function (id) { grow(pos[id]); });
-  minX -= 12; maxX += 40; minY -= 12; maxY += 12; // room for the names on the right
+  ring.forEach(grow); // the whole outline is in the frame
+  minX -= 70; maxX += 80; minY -= 14; maxY += 12; // room for the names on both sides
   return { pos: pos, paths: paths, land: land, border: border, sea: sea, box: { x: minX, y: minY, w: maxX - minX, h: maxY - minY } };
 };
