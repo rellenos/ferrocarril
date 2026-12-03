@@ -123,6 +123,24 @@
   // railway maps) instead of on top: every straight piece is shifted sideways by its slot in the bundle, and the
   // shifted pieces are joined at their corners (or with a short step where the bundle changes).
   var toD = function (pts) { return 'M' + pts.map(function (p) { return p[0].toFixed(2) + ' ' + p[1].toFixed(2); }).join('L'); };
+  // corners drawn as arcs (quadratic curves): the lines of a bundle turn around one centre, the inner ones tighter
+  var R0 = 16;
+  var rounded = function (pts, turn, w) {
+    var f = function (p) { return p[0].toFixed(2) + ' ' + p[1].toFixed(2); };
+    var d = 'M' + f(pts[0]), n = pts.length;
+    for (var i = 1; i < n - 1; i++) {
+      var a = pts[i - 1], v = pts[i], b = pts[i + 1];
+      var l1 = Math.hypot(v[0] - a[0], v[1] - a[1]), l2 = Math.hypot(b[0] - v[0], b[1] - v[1]);
+      if (l1 < 1e-6 || l2 < 1e-6) continue;
+      var u1 = [(v[0] - a[0]) / l1, (v[1] - a[1]) / l1], u2 = [(b[0] - v[0]) / l2, (b[1] - v[1]) / l2];
+      var cos = Math.max(-1, Math.min(1, u1[0] * u2[0] + u1[1] * u2[1])), th = Math.acos(cos);
+      if (th < 1e-3) { d += 'L' + f(v); continue; }
+      var tc = turn[i], r = Math.max(w * 0.6, R0 - (tc ? tc.o * tc.s : 0));
+      var t = Math.min(r * Math.tan(th / 2), l1 * (i === 1 ? 0.9 : 0.5), l2 * (i === n - 2 ? 0.9 : 0.5));
+      d += 'L' + f([v[0] - u1[0] * t, v[1] - u1[1] * t]) + 'Q' + f(v) + ' ' + f([v[0] + u2[0] * t, v[1] + u2[1] * t]);
+    }
+    return d + 'L' + f(pts[n - 1]);
+  };
   var lastW = -1, bundlesDirty = true;
   function draw(w) {
     if (w === lastW && !bundlesDirty) return;
@@ -174,11 +192,13 @@
         if (kk[1]) o = -o;
         offs.push([nx * o, ny * o, o]);
       }
-      var out = [];
+      var out = [], turn = []; // turn: for each corner, the offset of this line and the side it turns to
       for (var j = 0; j < P.length; j++) {
         var oin = offs[j - 1], oout = offs[j];
-        if (!oin) { out.push([P[j][0] + oout[0], P[j][1] + oout[1]]); continue; }
-        if (!oout) { out.push([P[j][0] + oin[0], P[j][1] + oin[1]]); continue; }
+        if (!oin) { out.push([P[j][0] + oout[0], P[j][1] + oout[1]]); turn.push(null); continue; }
+        if (!oout) { out.push([P[j][0] + oin[0], P[j][1] + oin[1]]); turn.push(null); continue; }
+        var cr = (P[j][0] - P[j - 1][0]) * (P[j + 1][1] - P[j][1]) - (P[j][1] - P[j - 1][1]) * (P[j + 1][0] - P[j][0]);
+        var tn = { o: (oin[2] + oout[2]) / 2, s: cr > 1e-9 ? 1 : cr < -1e-9 ? -1 : 0 };
         // corner: where the two shifted pieces meet; if they are parallel or the corner is too sharp, a short step
         var a1 = [P[j - 1][0] + oin[0], P[j - 1][1] + oin[1]], a2 = [P[j][0] + oin[0], P[j][1] + oin[1]];
         var b1 = [P[j][0] + oout[0], P[j][1] + oout[1]], b2 = [P[j + 1][0] + oout[0], P[j + 1][1] + oout[1]];
@@ -187,12 +207,12 @@
         if (Math.abs(den) > 1e-9) {
           var t = ((b1[0] - a1[0]) * d2y - (b1[1] - a1[1]) * d2x) / den;
           var X = [a1[0] + d1x * t, a1[1] + d1y * t];
-          if (Math.hypot(X[0] - P[j][0], X[1] - P[j][1]) < Math.max(Math.abs(oin[2]), Math.abs(oout[2])) * 3 + 1e-6) { out.push(X); continue; }
+          if (Math.hypot(X[0] - P[j][0], X[1] - P[j][1]) < Math.max(Math.abs(oin[2]), Math.abs(oout[2])) * 3 + 1e-6) { out.push(X); turn.push(tn); continue; }
         }
-        out.push(a2);
-        if (Math.hypot(a2[0] - b1[0], a2[1] - b1[1]) > 1e-6) out.push(b1);
+        out.push(a2); turn.push(null);
+        if (Math.hypot(a2[0] - b1[0], a2[1] - b1[1]) > 1e-6) { out.push(b1); turn.push(null); }
       }
-      s.el.setAttribute('d', toD(out));
+      s.el.setAttribute('d', mode === 'esquema' ? rounded(out, turn, w) : toD(out));
     });
   }
   layout();
@@ -434,7 +454,7 @@
     timer = setInterval(function () {
       year++; slider.value = year; render();
       if (year >= MAX) stop();
-    }, 260);
+    }, 450);
   });
   // one year back or forward: the arrows by the slider and the arrow keys
   var stepYear = function (n) {

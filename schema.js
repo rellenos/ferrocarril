@@ -329,6 +329,34 @@ window.makeSchema = function (B, R, proj) {
     taken[p[0] + ',' + p[1]] = 1;
     pos[id] = p;
   });
+  // straighten: an edge that is nearly at 0/45/90° is made exactly so by moving one end a little (the one with fewer
+  // edges, not one tied to the coast), so the lines run straight instead of with small jogs. A few passes.
+  var nDeg = nodes.map(function () { return 0; });
+  edges.forEach(function (e) { nDeg[e.a]++; nDeg[e.b]++; });
+  var JOG = 14;
+  for (var pass = 0; pass < 8; pass++) {
+    var straightened = 0;
+    edges.forEach(function (e) {
+      var pa = pos[nodes[e.a]], pb = pos[nodes[e.b]], dx = pb[0] - pa[0], dy = pb[1] - pa[1], ax = Math.abs(dx), ay = Math.abs(dy);
+      if (!ax || !ay || ax === ay) return; // already straight
+      var sx = Math.sign(dx), sy = Math.sign(dy);
+      // moves of b that make it straight: level, plumb, or onto the diagonal (either way)
+      var cands = [[0, -dy], [-dx, 0], [0, sy * (ax - ay)], [sx * (ay - ax), 0]].filter(function (m) { return Math.hypot(m[0], m[1]) <= JOG; });
+      if (!cands.length) return;
+      cands.sort(function (m, n) { return Math.hypot(m[0], m[1]) - Math.hypot(n[0], n[1]); });
+      var mv = cands[0], ia = e.a, ib = e.b;
+      // which end moves: not a tied one, then the one with fewer edges
+      var moveB = hold[ib] !== hold[ia] ? !hold[ib] : nDeg[ib] <= nDeg[ia];
+      if (hold[ia] && hold[ib]) return;
+      var who = moveB ? ib : ia, d = moveB ? mv : [-mv[0], -mv[1]], p = pos[nodes[who]], q = [p[0] + d[0], p[1] + d[1]];
+      if (taken[q[0] + ',' + q[1]]) return;
+      if (inLand(q).side < MARG * 0.5) return; // not into the sea
+      delete taken[p[0] + ',' + p[1]]; taken[q[0] + ',' + q[1]] = 1;
+      pos[nodes[who]] = q;
+      straightened++;
+    });
+    if (!straightened) break;
+  }
 
   // any real point → the diagram: scaled real place plus the shift of the waypoints around it (inverse distance)
   var shift = nodes.map(function (id) { return [pos[id][0] - geo[id][0] * S, pos[id][1] - geo[id][1] * S]; });
