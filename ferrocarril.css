@@ -74,8 +74,8 @@ h2 { font-family: var(--font-display); font-size: 17px; letter-spacing: .07em; t
 .totals .fut { color: var(--accent); }
 body.future .year { color: var(--accent); }
 body.future .year::after { content: "previst"; display: block; font-family: var(--font-body); font-size: 12px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; }
-.ticks .today { position: absolute; transform: translateX(-50%); top: -26px; font-size: 10.5px; font-weight: 600; color: var(--accent); }
-.ticks .today::after { content: ""; position: absolute; left: 50%; top: 14px; width: 2px; height: 10px; background: var(--accent); }
+.ticks .today { position: absolute; top: 0; transform: translateX(-50%); font-size: 11px; font-weight: 700; color: var(--accent); }
+.ticks .today::before { content: ""; position: absolute; left: 50%; top: -10px; width: 2px; height: 8px; margin-left: -1px; border-radius: 1px; background: var(--accent); }
 #map .sec.new { animation: grow .9s ease-out; }
 @keyframes grow { from { stroke-dashoffset: var(--len); stroke-dasharray: var(--len); } to { stroke-dashoffset: 0; stroke-dasharray: var(--len); } }
 #map .hit { fill: none; stroke: transparent; cursor: pointer; }

@@ -481,7 +481,8 @@
     var sp = document.createElement('span');
     sp.style.left = ((y - MIN) / (MAX - MIN) * 100) + '%';
     sp.className = 'mark';
-    sp.textContent = y % 50 === 0 || (window.innerWidth > 1100 && y % 20 === 0) ? y : '';
+    // no year next to "avui", which sits in the same row
+    sp.textContent = Math.abs(y - TODAY) >= 9 && (y % 50 === 0 || (window.innerWidth > 1100 && y % 20 === 0)) ? y : '';
     ticks.appendChild(sp);
   }
   var today = document.createElement('span');
