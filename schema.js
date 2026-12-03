@@ -1,7 +1,8 @@
 // Schematic layout for Camins de ferro: a network diagram, not the real map.
 //   1. waypoints: the ends of every section, the stations shared by two or more sections and, along each section, the
 //      stations needed to follow its real course (Douglas–Peucker); consecutive waypoints of a section make an edge
-//   2. the waypoints are placed by least squares: every edge keeps the direction it has in reality but gets a length
+//   2. the waypoints are placed by least squares: every edge keeps the direction it has in reality (turned to the
+//      nearest of 0/45/90°) but gets a length
 //      from the stops along it (more stops, longer) and only a little from its real length, so the busy areas (Barcelona,
 //      the coast) open up and the long empty lines shrink; a weak pull to the real map keeps the whole in place. Then
 //      waypoints that end up too close are pushed apart and the edges solved again, a few times
@@ -115,7 +116,9 @@ window.makeSchema = function (B, R, proj) {
           var a = nodes[prevI], key = prevI < ix[st.id] ? prevI + '-' + ix[st.id] : ix[st.id] + '-' + prevI;
           if (!seen[key]) {
             seen[key] = 1;
-            var g = dist(geo[a], geo[st.id]), u = [(geo[st.id][0] - geo[a][0]) / (g || 1), (geo[st.id][1] - geo[a][1]) / (g || 1)];
+            // the direction it has in reality, turned to the nearest of 0/45/90°: straight lines stay straight
+            var g = dist(geo[a], geo[st.id]), ang = Math.round(Math.atan2(geo[st.id][1] - geo[a][1], geo[st.id][0] - geo[a][0]) / (Math.PI / 4)) * (Math.PI / 4);
+            var u = [Math.cos(ang), Math.sin(ang)];
             edges.push({ a: prevI, b: ix[st.id], u: u, real: g, n: between });
           }
         }
@@ -222,23 +225,22 @@ window.makeSchema = function (B, R, proj) {
     return rings;
   };
   // ---------- the outline ----------
-  // Catalonia as a dozen key points (lat, lon), clockwise: the border with France and Andorra west to east, the coast
+  // Catalonia as a few key points (lat, lon; more along the Maresme and Barcelona, where the line runs by the sea), clockwise: the border with France and Andorra west to east, the coast
   // north to south (Cap de Creus, the Llobregat, Tarragona, the Ebre delta) and the border with Aragó back north. Each
   // goes where the stations around it went; every side is turned to the nearest of 0/45/90° about its middle and the
   // corners are where consecutive sides meet. Sides are pushed out until the stations near them are inside.
   var KEY = [
-    [42.86, 0.72, 'b'], [42.55, 1.45, 'b'], [42.40, 2.10, 'b'], [42.44, 3.17, 'c'], [42.32, 3.32, 'c'], [41.68, 2.80, 'c'],
-    [41.30, 2.10, 'c'], [41.08, 1.20, 'c'], [40.72, 0.89, 'c'], [40.52, 0.50, 'b'], [40.62, 0.26, 'b'], [41.65, 0.33, 'b'],
-    [42.30, 0.66, 'b'],
+    // north: Aran, Andorra, Cerdanya
+    [42.86, 0.72, 'b'], [42.55, 1.45, 'b'], [42.40, 2.10, 'b'],
+    // the coast, north to south: where a line runs by the sea, its stations (the coast runs beside the line)
+    ['portbou', 'c'], ['llanca', 'c'], [42.32, 3.32, 'c'], ['palamos', 'c'], ['sant-feliu-de-guixols', 'c'], ['blanes', 'c'],
+    ['calella', 'c'], ['mataro', 'c'], ['badalona', 'c'], ['barcelona-franca', 'c'], [41.30, 2.10, 'c'], ['castelldefels', 'c'],
+    ['garraf', 'c'], ['sitges', 'c'], ['vilanova', 'c'], ['calafell', 'c'], ['altafulla', 'c'], ['tarragona', 'c'], ['salou', 'c'],
+    ['cambrils', 'c'], ['l-hospitalet-de-l-infant', 'c'], ['l-ametlla-de-mar', 'c'], [40.72, 0.89, 'c'],
+    // south and west: Sénia, Ports, Lleida, Ribagorça
+    [40.52, 0.50, 'b'], [40.62, 0.26, 'b'], [41.65, 0.33, 'b'], [42.30, 0.66, 'b'],
   ];
-  var kp = KEY.map(function (k) { return field(place(k[0], k[1])); });
-  var sides = [];
-  for (var ki = 0; ki < kp.length; ki++) {
-    var p0 = kp[ki], p1 = kp[(ki + 1) % kp.length];
-    var ang = Math.round(Math.atan2(p1[1] - p0[1], p1[0] - p0[0]) / (Math.PI / 4)) * (Math.PI / 4);
-    sides.push({ dir: [Math.cos(ang), Math.sin(ang)], m: [(p0[0] + p1[0]) / 2, (p0[1] + p1[1]) / 2], a: p0, b: p1, coast: KEY[ki][2] === 'c' });
-  }
-  // stations inside Catalonia (the real outline) keep every side off them
+  // stations inside Catalonia (the real outline) must end up inside the drawn one
   var realRings = parse(B.land).map(function (r) { return r.pts; });
   var inside = function (p) {
     var c = false;
@@ -249,18 +251,59 @@ window.makeSchema = function (B, R, proj) {
     });
     return c;
   };
-  var home = Object.keys(pos).filter(function (id) { return inside(proj(stn[id].lat, stn[id].lon)); }).map(function (id) { return pos[id]; });
-  // every side moves (out or in) until the nearest station along it is GAP away: the outline hugs the network
-  sides.forEach(function (sd) {
+  var homeIds = Object.keys(pos).filter(function (id) { return inside(proj(stn[id].lat, stn[id].lon)); });
+  var home = homeIds.map(function (id) { return pos[id]; });
+  var borderLines = parse(B.border).map(function (r) { return r.pts; });
+
+  // the key points: a place goes where the stations around it went; a station by the sea is its own place, moved a
+  // little out to sea (across the line from the key point before to the one after)
+  var SEA = 9;
+  var base = KEY.map(function (k) { return typeof k[0] === 'string' ? (pos[k[0]] || field(geo[k[0]])) : field(place(k[0], k[1])); });
+  var ringIn = KEY.map(function (k, i) {
+    var p = base[i];
+    if (typeof k[0] === 'string') {
+      var a = base[(i + KEY.length - 1) % KEY.length], b = base[(i + 1) % KEY.length];
+      var ang = Math.round(Math.atan2(b[1] - a[1], b[0] - a[0]) / (Math.PI / 4)) * (Math.PI / 4);
+      p = [p[0] + Math.sin(ang) * SEA, p[1] - Math.cos(ang) * SEA]; // to the left going south: the sea
+    }
+    return { p: p, coast: k[k.length - 1] === 'c' };
+  });
+  var sides = [];
+  for (var ki = 0; ki < ringIn.length; ki++) {
+    var p0 = ringIn[ki].p, p1 = ringIn[(ki + 1) % ringIn.length].p;
+    if (dist(p0, p1) < 1e-6) continue;
+    var ang = Math.round(Math.atan2(p1[1] - p0[1], p1[0] - p0[0]) / (Math.PI / 4)) * (Math.PI / 4);
+    var sd = { dir: [Math.cos(ang), Math.sin(ang)], m: [(p0[0] + p1[0]) / 2, (p0[1] + p1[1]) / 2], a: p0, b: p1, coast: ringIn[ki].coast };
+    var last = sides[sides.length - 1];
+    // the same direction as the side before and almost in line with it: one side (no little steps)
+    if (last && last.coast === sd.coast && Math.abs(last.dir[0] - sd.dir[0]) + Math.abs(last.dir[1] - sd.dir[1]) < 1e-6 &&
+      Math.abs((sd.m[0] - last.m[0]) * -sd.dir[1] + (sd.m[1] - last.m[1]) * sd.dir[0]) < 7) {
+      var la = dist(last.a, last.b), lb = dist(p0, p1);
+      last.m = [(last.m[0] * la + sd.m[0] * lb) / (la + lb), (last.m[1] * la + sd.m[1] * lb) / (la + lb)];
+      last.b = p1;
+      continue;
+    }
+    sides.push(sd);
+  }
+  // the land borders hug the network (GAP from the nearest station along them, in or out); then any station still
+  // outside pushes its side out
+  var offsets = function (sd, pts, GAP) {
     var L = Math.hypot(sd.b[0] - sd.a[0], sd.b[1] - sd.a[1]), nx = -sd.dir[1], ny = sd.dir[0], least = Infinity; // (nx, ny) points inland
-    var GAP = sd.coast ? 10 : 22;
-    home.forEach(function (p) {
+    pts.forEach(function (p) {
       var along = (p[0] - sd.m[0]) * sd.dir[0] + (p[1] - sd.m[1]) * sd.dir[1];
       if (Math.abs(along) > L / 2 + GAP) return;
       var off = (p[0] - sd.m[0]) * nx + (p[1] - sd.m[1]) * ny;
       if (off > -120) least = Math.min(least, off);
     });
-    if (least < Infinity) sd.m = [sd.m[0] + nx * (least - GAP), sd.m[1] + ny * (least - GAP)];
+    return { n: [nx, ny], least: least };
+  };
+  sides.forEach(function (sd) {
+    if (!sd.coast) {
+      var o = offsets(sd, home, 22);
+      if (o.least < Infinity) sd.m = [sd.m[0] + o.n[0] * (o.least - 22), sd.m[1] + o.n[1] * (o.least - 22)];
+    }
+    var all = offsets(sd, home, 5);
+    if (all.least < 5) sd.m = [sd.m[0] + all.n[0] * (all.least - 5), sd.m[1] + all.n[1] * (all.least - 5)];
   });
   var meet = function (s1, s2) {
     var den = s1.dir[0] * s2.dir[1] - s1.dir[1] * s2.dir[0];
