@@ -18,7 +18,7 @@ On diverses línies comparteixen un tram es dibuixen en paral·lel. Els projecte
   seguir el traçat) es col·loquen per mínims quadrats: cada tram conserva la direcció real (arrodonida a 0°/45°/90°), però la llargada depèn sobretot
   de les parades que té. Així les zones denses (Barcelona, la costa) s'obren i les línies llargues i buides s'escurcen.
   Després se separen els punts massa junts i els que gairebé fan recta s'alineen del tot, perquè les línies vagin
-  rectes sense esglaons. Els trams es dibuixen a 0°/45°/90° amb els revolts arrodonits, i la resta d'estacions es reparteixen per igual
+  rectes sense esglaons. Els trams es dibuixen a 0°/45°/90° i tots els girs són de 45° (un gir de 90° es talla en dos de 45°), i la resta d'estacions es reparteixen per igual
   al llarg del seu tram. La costa és un traç fet a mà sobre el plànol de Rodalies, de costats rectes: els
   costats conserven la direcció i només s'allarguen o s'escurcen per encaixar amb el plànol. Les estacions de vora mar
   hi queden lligades com al dibuix (per això les línies de la costa la segueixen) i cap altra estació no pot quedar al mar.

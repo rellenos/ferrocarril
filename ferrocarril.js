@@ -148,8 +148,10 @@
   // railway maps) instead of on top: every straight piece is shifted sideways by its slot in the bundle, and the
   // shifted pieces are joined at their corners (or with a short step where the bundle changes).
   var toD = function (pts) { return 'M' + pts.map(function (p) { return p[0].toFixed(2) + ' ' + p[1].toFixed(2); }).join('L'); };
-  // corners drawn as arcs (quadratic curves): the lines of a bundle turn around one centre, the inner ones tighter
-  var R0 = 16;
+  // corners cut in 45° steps, like an octagon: a 45° turn stays a plain corner, a 90° turn becomes two 45° turns,
+  // a 135° turn three. The lines of a bundle cut their corners around one centre, the inner ones tighter.
+  var R0 = 30, H = Math.tan(Math.PI / 8); // octagon of inradius r: sides of 2·r·H
+  var rot45 = function (u, sg) { var c = Math.SQRT1_2; return [u[0] * c - sg * u[1] * c, sg * u[0] * c + u[1] * c]; };
   var rounded = function (pts, turn, w) {
     var f = function (p) { return p[0].toFixed(2) + ' ' + p[1].toFixed(2); };
     var d = 'M' + f(pts[0]), n = pts.length;
@@ -158,11 +160,20 @@
       var l1 = Math.hypot(v[0] - a[0], v[1] - a[1]), l2 = Math.hypot(b[0] - v[0], b[1] - v[1]);
       if (l1 < 1e-6 || l2 < 1e-6) continue;
       var u1 = [(v[0] - a[0]) / l1, (v[1] - a[1]) / l1], u2 = [(b[0] - v[0]) / l2, (b[1] - v[1]) / l2];
-      var cos = Math.max(-1, Math.min(1, u1[0] * u2[0] + u1[1] * u2[1])), th = Math.acos(cos);
-      if (th < 1e-3) { d += 'L' + f(v); continue; }
-      var tc = turn[i], r = Math.max(w * 0.6, R0 - (tc ? tc.o * tc.s : 0));
-      var t = Math.min(r * Math.tan(th / 2), l1 * (i === 1 ? 0.9 : 0.5), l2 * (i === n - 2 ? 0.9 : 0.5));
-      d += 'L' + f([v[0] - u1[0] * t, v[1] - u1[1] * t]) + 'Q' + f(v) + ' ' + f([v[0] + u2[0] * t, v[1] + u2[1] * t]);
+      var th = Math.acos(Math.max(-1, Math.min(1, u1[0] * u2[0] + u1[1] * u2[1]))), k = Math.round(th / (Math.PI / 4));
+      if (k < 2 || k > 3 || Math.abs(th - k * Math.PI / 4) > 0.05) { d += 'L' + f(v); continue; } // 45° (or odd): a corner
+      var sg = u1[0] * u2[1] - u1[1] * u2[0] > 0 ? 1 : -1, tc = turn[i];
+      var r = Math.max(w * 0.6, R0 - (tc ? tc.o * tc.s : 0)), h = r * H;
+      // the steps: half a side along u1, full sides turning 45° each time, half a side along u2
+      var ms = [], m = u1;
+      for (var q = 1; q < k; q++) { m = rot45(m, sg); ms.push(m); }
+      var Q = [h * (u1[0] + u2[0]), h * (u1[1] + u2[1])];
+      ms.forEach(function (mm) { Q[0] += 2 * h * mm[0]; Q[1] += 2 * h * mm[1]; });
+      var su = Math.hypot(u1[0] + u2[0], u1[1] + u2[1]), T = Math.hypot(Q[0], Q[1]) / su;
+      var room = Math.min(l1 * (i === 1 ? 0.9 : 0.5), l2 * (i === n - 2 ? 0.9 : 0.5)), sc = T > room ? room / T : 1;
+      var p = [v[0] - u1[0] * T * sc + u1[0] * h * sc, v[1] - u1[1] * T * sc + u1[1] * h * sc];
+      d += 'L' + f(p);
+      ms.forEach(function (mm) { p = [p[0] + 2 * h * sc * mm[0], p[1] + 2 * h * sc * mm[1]]; d += 'L' + f(p); });
     }
     return d + 'L' + f(pts[n - 1]);
   };
