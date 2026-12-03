@@ -102,6 +102,97 @@
     s.hit.addEventListener('click', function (e) { e.stopPropagation(); select(s); });
   });
 
+  // ---------- today's Rodalies lines (an optional layer) ----------
+  // Each line runs from station to station along the drawn sections that are open today on Iberian gauge (the track
+  // Rodalies trains use): between the stations listed in rodalies.js the shortest way through that network is taken.
+  var services = (function () {
+    var at = function (pl, p) { // distance along the polyline of its point nearest to p
+      var best = 0, bd = Infinity, acc = 0;
+      for (var i = 1; i < pl.length; i++) {
+        var a = pl[i - 1], b = pl[i], vx = b[0] - a[0], vy = b[1] - a[1], L = Math.hypot(vx, vy), L2 = L * L || 1e-9;
+        var t = Math.max(0, Math.min(1, ((p[0] - a[0]) * vx + (p[1] - a[1]) * vy) / L2));
+        var d = Math.hypot(p[0] - a[0] - vx * t, p[1] - a[1] - vy * t);
+        if (d < bd - 1e-9) { bd = d; best = acc + t * L; }
+        acc += L;
+      }
+      return best;
+    };
+    var slice = function (pl, t0, t1) { // the piece of the polyline between two distances along it
+      var out = [], acc = 0, lo = Math.min(t0, t1), hi = Math.max(t0, t1);
+      var pt = function (i, t) { var a = pl[i - 1], b = pl[i], L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1; return [a[0] + (b[0] - a[0]) * t / L, a[1] + (b[1] - a[1]) * t / L]; };
+      for (var i = 1; i < pl.length; i++) {
+        var L = Math.hypot(pl[i][0] - pl[i - 1][0], pl[i][1] - pl[i - 1][1]);
+        if (acc + L >= lo && acc <= hi) {
+          if (!out.length) out.push(pt(i, Math.max(0, lo - acc)));
+          if (acc + L <= hi) out.push(pl[i].slice()); else { out.push(pt(i, hi - acc)); break; }
+        }
+        acc += L;
+      }
+      return t0 > t1 ? out.reverse() : out;
+    };
+    var adj = {};
+    sections.forEach(function (s) {
+      var open = s.opened <= TODAY && (s.closed == null || TODAY < s.closed) && !s.planned;
+      if (!open || gaugeAt(s, TODAY) !== 'iberian' || !SCH.order[s.id] || !SCH.paths[s.id]) return;
+      var pl = SCH.paths[s.id], ids = SCH.order[s.id].filter(function (id) { return SCH.pos[id] && stn[id]; });
+      var ts = ids.map(function (id) { return at(pl, SCH.pos[id]); });
+      for (var k = 1; k < ids.length; k++) {
+        var a = ids[k - 1], b = ids[k], km = hav(stn[a], stn[b]), geo = slice(pl, ts[k - 1], ts[k]);
+        (adj[a] = adj[a] || []).push({ to: b, w: km + 0.01, km: km, pts: geo });
+        (adj[b] = adj[b] || []).push({ to: a, w: km + 0.01, km: km, pts: geo.slice().reverse() });
+      }
+    });
+    var path = function (from, to) { // Dijkstra
+      var dist = {}, prev = {}, done = {}, q = [from];
+      dist[from] = 0;
+      while (q.length) {
+        q.sort(function (x, y) { return dist[x] - dist[y]; });
+        var u = q.shift();
+        if (done[u]) continue;
+        done[u] = 1;
+        if (u === to) break;
+        (adj[u] || []).forEach(function (e) {
+          var nd = dist[u] + e.w;
+          if (dist[e.to] == null || nd < dist[e.to]) { dist[e.to] = nd; prev[e.to] = { from: u, e: e }; q.push(e.to); }
+        });
+      }
+      if (dist[to] == null) return null;
+      var steps = [];
+      for (var v = to; v !== from; v = prev[v].from) steps.unshift(prev[v]);
+      return steps;
+    };
+    var out = [];
+    (window.RODALIES || []).forEach(function (line) {
+      line.km = 0; line.stops = {}; line.ends = {};
+      line.routes.forEach(function (via, r) {
+        var pts = [], push = function () { if (pts.length > 1) out.push({ id: line.id + ':' + r + ':' + out.length, line: line, cat: line.id, pts: pts }); pts = []; };
+        line.ends[via[0]] = 1; line.ends[via[via.length - 1]] = 1;
+        for (var k = 1; k < via.length; k++) {
+          var st = path(via[k - 1], via[k]);
+          if (!st) { push(); continue; }
+          st.forEach(function (x) {
+            line.stops[x.from] = 1; line.stops[x.e.to] = 1; line.km += x.e.km;
+            x.e.pts.forEach(function (p) { var l = pts[pts.length - 1]; if (!l || Math.abs(l[0] - p[0]) > 1e-6 || Math.abs(l[1] - p[1]) > 1e-6) pts.push(p); });
+          });
+        }
+        push();
+      });
+    });
+    out.forEach(function (s) {
+      s.el = el('path', { class: 'sec svc', stroke: s.line.color }, gSec);
+      s.el.style.strokeLinejoin = 'miter';
+      s.el.style.display = 'none';
+      s.hit = el('path', { class: 'hit', d: 'M' + s.pts.map(function (p) { return p[0].toFixed(2) + ' ' + p[1].toFixed(2); }).join('L') }, gHit);
+      s.hit.style.display = 'none';
+      s.hit.addEventListener('mouseenter', function (e) { hoverSvc(s.line, e); });
+      s.hit.addEventListener('mousemove', function (e) { hoverSvc(s.line, e); });
+      s.hit.addEventListener('mouseleave', function () { $('tip').hidden = true; });
+      s.hit.addEventListener('click', function (e) { e.stopPropagation(); });
+    });
+    return out;
+  })();
+  var rodOn = false;
+
   // station importance: how many sections end there over the whole history
   var deg = {};
   sections.forEach(function (s) {
@@ -197,7 +288,7 @@
       return ka < kb ? [ka + '|' + kb, false] : [kb + '|' + ka, true];
     };
     var groups = {};
-    var vis = sections.filter(function (s) { return s.vis; });
+    var vis = (rodOn ? services : sections).filter(function (s) { return s.vis; });
     // lines that share only part of a stretch: split each piece where a point of another line lies on it
     var allPts = [];
     vis.forEach(function (s) { s.pts.forEach(function (p) { allPts.push(p); }); });
@@ -391,6 +482,8 @@
     Object.keys(evDots).forEach(function (y) { evDots[y].classList.toggle('past', +y <= year); evDots[y].classList.toggle('now', +y === year); });
     document.querySelectorAll('.step').forEach(function (b) { b.disabled = +b.dataset.step < 0 ? year <= MIN : year >= MAX; });
     document.body.classList.toggle('future', year > TODAY);
+    if (rodOn && year !== TODAY) { rodOn = false; $('rodalies').checked = false; hl = null; } // another year: back to the history
+    document.body.classList.toggle('rod', rodOn);
     var showClosed = $('show-closed').checked, km = {}, total = 0, planned = 0, openNow = new Set();
     var onStn = {}, ends = {}, through = {};
     sections.forEach(function (s) {
@@ -398,7 +491,7 @@
       var gone = s.closed != null && year >= s.closed;
       // what changed: opened or closed in the last diffWin years (up to this one)
       var from = year - diffWin, closedIn = colorBy === 'diff' && s.closed != null && s.closed > from && s.closed <= year;
-      var visible = open || (gone && showClosed) || closedIn;
+      var visible = !rodOn && (open || (gone && showClosed) || closedIn);
       if (s.vis !== visible) bundlesDirty = true;
       s.vis = visible;
       s.el.style.display = visible ? '' : 'none';
@@ -424,13 +517,26 @@
         if (!prevOpen.has(s.id) && prevOpen.size) { s.el.classList.remove('new'); void s.el.getBBox(); s.el.classList.add('new'); }
       }
     });
-    prevOpen = openNow;
+    prevOpen = rodOn ? new Set() : openNow;
+    services.forEach(function (s) {
+      if (s.vis !== rodOn) bundlesDirty = true;
+      s.vis = rodOn;
+      s.el.style.display = s.hit.style.display = rodOn ? '' : 'none';
+      s.el.classList.toggle('dim', !!hl && s.cat !== hl);
+    });
+    if (rodOn) { // only the stations the lines call at; the line ends count as termini
+      onStn = {}; ends = {}; through = {};
+      (window.RODALIES || []).forEach(function (line) {
+        Object.keys(line.stops).forEach(function (id) { onStn[id] = 1; if (line.ends[id]) ends[id] = (ends[id] || 0) + 1; else through[id] = 1; });
+      });
+    }
     labelsKey = '';
     Object.keys(stnEls).forEach(function (id) {
       var e = stnEls[id];
       e.on = !!onStn[id];
       e.term = ends[id] === 1 && !through[id];
     });
+    if (rodOn) return renderRod(onStn);
     $('totals').innerHTML = '<b>' + fmt(total) + ' km</b><br>' + openNow.size + ' trams oberts' + (planned ? '<br><span class="fut">+ ' + fmt(planned) + ' km previstos</span>' : '');
     var ev = null;
     for (var i = 0; i < events.length; i++) if (events[i].year <= year) ev = events[i];
@@ -447,11 +553,38 @@
     apply();
     if (selected) showInfo(selected);
   }
+  // the legend and totals of the Rodalies layer: one entry per line, with its badge, ends and length
+  function renderRod(onStn) {
+    var lines = window.RODALIES || [];
+    $('totals').innerHTML = '<b>' + lines.length + ' línies de Rodalies</b><br>' + Object.keys(onStn).length + ' estacions';
+    $('event').innerHTML = 'Les línies d\'avui sobre la xarxa: el traçat és el de l\'esquema, no el recorregut exacte de cada tren.';
+    $('legend-title').textContent = 'Rodalies (avui)';
+    $('legend').innerHTML = lines.map(function (l) {
+      return '<li data-c="' + l.id + '"' + (hl === l.id ? ' class="on"' : '') + '><b class="rl" style="background:' + l.color + ';color:' + (lum(l.color) > 0.6 ? '#1d1d1f' : '#fff') + '">' + escapeHtml(l.id) + '</b><span class="nm">' + escapeHtml(l.name) + (l.via ? '<small>' + escapeHtml(l.via) + '</small>' : '') + '</span><span class="km">' + fmt(l.km) + ' km</span></li>';
+    }).join('');
+    apply();
+    if (selected) select(null);
+  }
+  var lum = function (hex) { var n = parseInt(hex.slice(1), 16); return (0.299 * (n >> 16) + 0.587 * (n >> 8 & 255) + 0.114 * (n & 255)) / 255; };
+  function hoverSvc(line, e) {
+    var r = svg.parentNode.getBoundingClientRect(), t = $('tip');
+    t.innerHTML = '<b>' + escapeHtml(line.id) + '</b><span>' + escapeHtml(line.name) + '</span>' + (line.via ? '<br>' + escapeHtml(line.via) : '');
+    t.hidden = false;
+    var x = e.clientX - r.left + 14, y = e.clientY - r.top + 14;
+    if (x + 290 > r.width) x = e.clientX - r.left - 290;
+    t.style.left = x + 'px'; t.style.top = y + 'px';
+  }
   function escapeHtml(t) { return String(t).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
 
   $('legend').addEventListener('mouseover', function (e) { var li = e.target.closest('li'); if (li) { hl = li.dataset.c; render(); } });
   $('legend').addEventListener('mouseleave', function () { hl = null; render(); });
   $('show-closed').addEventListener('change', render);
+  // the Rodalies layer shows today: turning it on goes to today, choosing another year turns it off
+  $('rodalies').addEventListener('change', function () {
+    rodOn = this.checked; hl = null; stop();
+    if (rodOn) { year = TODAY; slider.value = year; try { history.replaceState(null, '', '#' + year); } catch (err) {} }
+    bundlesDirty = true; render();
+  });
   var setColorBy = function (by) {
     colorBy = by; hl = null;
     try { localStorage.setItem('rail-color-by', by); } catch (err) {}

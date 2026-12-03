@@ -12,7 +12,8 @@
 //   5. the coast: drawn by hand over the Rodalies diagram, straight sides. They keep their direction and only
 //      stretch; the stations by the sea are tied to it as in the drawing, so the lines along the coast follow it, and
 //      no other station may fall in the sea. The land reaches to the edges of the view (no land borders)
-// window.makeSchema(BASE, RAIL, proj) → { pos: {stationId: [x, y]}, paths: {sectionId: [[x, y], ...]}, land, border, sea, box }
+// window.makeSchema(BASE, RAIL, proj) → { pos: {stationId: [x, y]}, paths: {sectionId: [[x, y], ...]},
+//   order: {sectionId: [stopId, ...]}, land, border, sea, box }
 window.makeSchema = function (B, R, proj) {
   'use strict';
   var GRID = 4;
@@ -487,5 +488,7 @@ window.makeSchema = function (B, R, proj) {
   Object.keys(pos).forEach(function (id) { grow(pos[id]); });
   coast.forEach(grow); // the whole coast is in the frame
   minX -= 70; maxX += 80; minY -= 14; maxY += 12; // room for the names on both sides
-  return { pos: pos, paths: paths, land: land, border: border, sea: sea, box: { x: minX, y: minY, w: maxX - minX, h: maxY - minY } };
+  var order = {}; // the stops of each section in order along it (stations and today's halts)
+  secs.forEach(function (s) { order[s.id] = stops[s.id].map(function (st) { return st.id; }); });
+  return { pos: pos, paths: paths, order: order, land: land, border: border, sea: sea, box: { x: minX, y: minY, w: maxX - minX, h: maxY - minY } };
 };

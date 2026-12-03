@@ -52,6 +52,9 @@ h2 { font-family: var(--font-display); font-size: 17px; letter-spacing: .07em; t
 .legend .nm { font-size: 14px; font-weight: 600; line-height: 1.25; }
 .legend .nm small { display: block; color: var(--muted); font-size: 12px; font-weight: 400; }
 .legend .km { color: var(--muted); font-size: 12.5px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.legend .rl { min-width: 26px; padding: 2px 3px; border-radius: 5px; color: #fff; font-size: 11px; font-weight: 700; text-align: center; line-height: 1.3; white-space: nowrap; }
+body.rod .colorby { display: none; }
+body.rod .legend li { grid-template-columns: 46px minmax(0, 1fr) auto; }
 .legend .empty { color: var(--muted); font-size: 14px; display: block; padding: 4px 6px; }
 .check { display: flex; gap: 8px; align-items: center; margin-top: 10px; font-size: 14px; color: var(--muted); cursor: pointer; }
 
