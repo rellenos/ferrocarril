@@ -233,7 +233,9 @@
     Object.keys(stnEls).forEach(function (id) { var e = stnEls[id]; e.lbl.style.display = 'none'; e.dot.style.display = 'none'; });
     ids.forEach(function (id) {
       var e = stnEls[id], p = stn[id].xy, halt = e.lv === 4;
-      if (mob && (halt || (e.lv > 2 && rel < 2.5) || (e.lv > 1 && rel < 1.4))) { if (e.lv <= 2) { e.dot.style.display = ''; sizeDot(e, z, w); } return; }
+      var few = !$('all-stations').checked && !e.term && (halt || e.lv > 2);
+      if (few) return; // the switch off: only the main towns and the ends of the lines
+      if (mob && (halt || (e.lv > 2 && rel < 2.5 && !e.term) || (e.lv > 1 && rel < 1.4))) { if (e.lv <= 2) { e.dot.style.display = ''; sizeDot(e, z, w); } return; }
       e.dot.style.display = '';
       sizeDot(e, z, w);
       var name = SHORT[id] && rel < 1.6 ? SHORT[id] : stn[id].name;
@@ -310,7 +312,7 @@
     $('year').textContent = year;
     document.body.classList.toggle('future', year > TODAY);
     var showClosed = $('show-closed').checked, km = {}, total = 0, planned = 0, openNow = new Set();
-    var onStn = {};
+    var onStn = {}, ends = {}, through = {};
     sections.forEach(function (s) {
       var open = s.opened <= year && (s.closed == null || year < s.closed);
       var gone = s.closed != null && year >= s.closed;
@@ -328,6 +330,7 @@
       s.el.classList.toggle('closed', !open);
       s.el.classList.toggle('dim', !!hl && c !== hl);
       if (open && !s.planned) (s.halts || []).forEach(function (id) { onStn[id] = 1; });
+      if (open) s.stations.forEach(function (id, i) { if (i === 0 || i === s.stations.length - 1) ends[id] = (ends[id] || 0) + 1; else through[id] = 1; });
       if (open && s.planned) { planned += s.km; s.stations.forEach(function (id) { onStn[id] = 1; }); }
       else if (open) {
         openNow.add(s.id);
@@ -341,6 +344,7 @@
     Object.keys(stnEls).forEach(function (id) {
       var e = stnEls[id];
       e.on = !!onStn[id];
+      e.term = ends[id] === 1 && !through[id];
     });
     $('totals').innerHTML = '<b>' + fmt(total) + ' km</b><br>' + openNow.size + ' trams oberts' + (planned ? '<br><span class="fut">+ ' + fmt(planned) + ' km previstos</span>' : '');
     var ev = null;
@@ -360,6 +364,9 @@
   $('legend').addEventListener('mouseover', function (e) { var li = e.target.closest('li'); if (li) { hl = li.dataset.c; render(); } });
   $('legend').addEventListener('mouseleave', function () { hl = null; render(); });
   $('show-closed').addEventListener('change', render);
+  // stations: all of them, or only the main ones and the termini (remembered on this device; phones start with few)
+  try { var keep = localStorage.getItem('rail-all-stations'); if (keep != null) $('all-stations').checked = keep === '1'; else if (MOBILE.matches) $('all-stations').checked = false; } catch (err) { if (MOBILE.matches) $('all-stations').checked = false; }
+  $('all-stations').addEventListener('change', function () { try { localStorage.setItem('rail-all-stations', this.checked ? '1' : '0'); } catch (err) {} labelsKey = ''; apply(); });
 
   // ---------- details ----------
   function hover(s, e) {
