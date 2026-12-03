@@ -17,10 +17,10 @@ On diverses línies comparteixen un tram es dibuixen en paral·lel. Els projecte
   seguir el traçat) es col·loquen per mínims quadrats: cada tram conserva la direcció real (arrodonida a 0°/45°/90°), però la llargada depèn sobretot
   de les parades que té. Així les zones denses (Barcelona, la costa) s'obren i les línies llargues i buides s'escurcen.
   Després se separen els punts massa junts. Els trams es dibuixen a 0°/45°/90° i la resta d'estacions es reparteixen per igual
-  al llarg del seu tram. Catalunya és el contorn real, simplificat (Douglas–Peucker) i portat al plànol amb el mateix
-  desplaçament que les estacions del voltant. Si alguna estació queda fora o massa a la vora, el contorn s'eixampla suaument
-  al seu voltant; la costa s'acosta a les estacions que de debò són arran de mar. Fronteres terrestres en
-  ratllat, mar en blau, territoris veïns en gris.
+  al llarg del seu tram. La costa és un traç fet a mà sobre el plànol de Rodalies, de costats rectes: els
+  costats conserven la direcció i només s'allarguen o s'escurcen per encaixar amb el plànol. Les estacions de vora mar
+  hi queden lligades com al dibuix (per això les línies de la costa la segueixen) i cap altra estació no pot quedar al mar.
+  La terra arriba fins a la vora de la vista, sense fronteres; el mar en blau.
 - `ferrocarril.js`: el visor (SVG, zoom i arrossegament sense sortir del mapa, línia de temps amb fletxes ‹ › i tecles ← → per anar d'any en any, llegenda amb km per companyia, fitxa del tram).
 
 

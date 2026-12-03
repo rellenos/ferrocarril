@@ -9,7 +9,9 @@
 //   3. between consecutive waypoints a line is drawn with one straight leg and one 45° leg (octilinear); of the two
 //      possible orders, the one closer to where the stations in between would fall is kept
 //   4. the other stations (and today's halts) are spread evenly along their stretch of line, in their real order
-//   5. the outline of Catalonia: a dozen key points moved like the stations around them, with sides at 0/45/90°
+//   5. the coast: drawn by hand over the Rodalies diagram, straight sides. They keep their direction and only
+//      stretch; the stations by the sea are tied to it as in the drawing, so the lines along the coast follow it, and
+//      no other station may fall in the sea. The land reaches to the edges of the view (no land borders)
 // window.makeSchema(BASE, RAIL, proj) → { pos: {stationId: [x, y]}, paths: {sectionId: [[x, y], ...]}, land, border, sea, box }
 window.makeSchema = function (B, R, proj) {
   'use strict';
@@ -83,6 +85,55 @@ window.makeSchema = function (B, R, proj) {
     var keep = dpKeep(s.stations.map(function (id) { return geo[id]; }), TOL);
     s.stations.forEach(function (id, i) { if (keep[i] || deg[id] > 1) fixed[id] = 1; });
   });
+  // the coast as drawn over the Rodalies diagram (pixels of that drawing, south-west to north-east, land on the left)
+  // and where the stations along it sit in the same drawing; these stations are waypoints too
+  var COAST = [[182, 1303], [217, 1268], [283, 1268], [258, 1225], [308, 1174], [331, 1174], [331, 1152], [392, 1090], [648, 1090], [669, 1110], [780, 1110], [1034, 857], [1034, 817], [1338, 512], [1338, 426], [1438, 327], [1438, 220], [1409, 190], [1409, 157], [1427, 139], [1458, 139], [1458, 86], [1402, 86], [1369, 53], [1369, 0]];
+  var REF = {
+    'portbou': [1345, 50],
+    'llanca': [1333, 98],
+    'figueres': [1315, 128],
+    'girona': [1310, 280],
+    'blanes': [1302, 422],
+    'malgrat-de-mar': [1308, 457],
+    'pineda-de-mar': [1308, 503],
+    'calella': [1302, 526],
+    'arenys-de-mar': [1255, 570],
+    'mataro': [1213, 612],
+    'vilassar-de-mar': [1198, 627],
+    'el-masnou': [1140, 685],
+    'montgat': [1112, 712],
+    'badalona': [1097, 728],
+    'sant-adria-de-besos': [1083, 742],
+    'barcelona-franca': [975, 835],
+    'barcelona-sants': [795, 885],
+    'castelldefels': [655, 1035],
+    'garraf': [605, 1062],
+    'sitges': [575, 1062],
+    'vilanova': [550, 1062],
+    'cubelles': [535, 1062],
+    'cunit': [505, 1062],
+    'calafell': [455, 1062],
+    'sant-vicenc-de-calders': [395, 1065],
+    'torredembarra': [365, 1100],
+    'tarragona': [330, 1132],
+    'cambrils': [248, 1158],
+    'l-hospitalet-de-l-infant': [248, 1180],
+    'l-ametlla-de-mar': [240, 1203],
+    'l-aldea': [195, 1250],
+    'ulldecona': [175, 1268]
+  };
+  Object.keys(REF).forEach(function (id) { if (!deg[id]) delete REF[id]; else fixed[id] = 1; });
+  // the size of the drawing on a layout: the scale that best lays its stations on get(id) (no turn)
+  var refScale = function (get) {
+    var ids = Object.keys(REF), mp = [0, 0], mq = [0, 0], num = 0, den = 0;
+    ids.forEach(function (id) { var q = get(id); mp[0] += REF[id][0] / ids.length; mp[1] += REF[id][1] / ids.length; mq[0] += q[0] / ids.length; mq[1] += q[1] / ids.length; });
+    ids.forEach(function (id) {
+      var p = REF[id], q = get(id);
+      num += (p[0] - mp[0]) * (q[0] - mq[0]) + (p[1] - mp[1]) * (q[1] - mq[1]);
+      den += Math.pow(p[0] - mp[0], 2) + Math.pow(p[1] - mp[1], 2);
+    });
+    return num / den;
+  };
   // every stop of a section in its real order: its stations and today's halts, each at its place along the real line
   var stops = {};
   secs.forEach(function (s) {
@@ -136,11 +187,12 @@ window.makeSchema = function (B, R, proj) {
   var A = nodes.map(function (id) { return [geo[id][0] * S, geo[id][1] * S]; });
   var adj = nodes.map(function () { return []; });
   edges.forEach(function (e) { adj[e.a].push([e.b, e.u[0] * e.L, e.u[1] * e.L]); adj[e.b].push([e.a, -e.u[0] * e.L, -e.u[1] * e.L]); });
-  var LAMBDA = 0.02, DMIN = 30;
+  var LAMBDA = 0.02, DMIN = 30, hold = nodes.map(function () { return false; }), lam = nodes.map(function () { return LAMBDA; });
   var solve = function (iters) {
     for (var it = 0; it < iters; it++) {
       for (var i = 0; i < P.length; i++) {
-        var sx = LAMBDA * A[i][0], sy = LAMBDA * A[i][1], w = LAMBDA;
+        if (hold[i]) { P[i] = A[i].slice(); continue; }
+        var sx = lam[i] * A[i][0], sy = lam[i] * A[i][1], w = lam[i];
         adj[i].forEach(function (n) { sx += P[n[0]][0] - n[1]; sy += P[n[0]][1] - n[2]; w += 1; });
         P[i] = [sx / w, sy / w];
       }
@@ -151,17 +203,125 @@ window.makeSchema = function (B, R, proj) {
     var moved = 0;
     for (var i = 0; i < P.length; i++) for (var j = i + 1; j < P.length; j++) {
       var dx = P[j][0] - P[i][0], dy = P[j][1] - P[i][1], d = Math.hypot(dx, dy);
-      if (d >= DMIN) continue;
+      if (d >= DMIN || (hold[i] && hold[j])) continue;
       if (d < 1e-6) { dx = 1; dy = 0; d = 1; }
-      var k = (DMIN - d) / 2 / d;
-      P[i] = [P[i][0] - dx * k, P[i][1] - dy * k]; P[j] = [P[j][0] + dx * k, P[j][1] + dy * k];
-      A[i] = [A[i][0] - dx * k, A[i][1] - dy * k]; A[j] = [A[j][0] + dx * k, A[j][1] + dy * k];
+      var k = (DMIN - d) / 2 / d, ki = hold[i] ? 0 : hold[j] ? 2 * k : k, kj = hold[j] ? 0 : hold[i] ? 2 * k : k;
+      P[i] = [P[i][0] - dx * ki, P[i][1] - dy * ki]; P[j] = [P[j][0] + dx * kj, P[j][1] + dy * kj];
+      A[i] = [A[i][0] - dx * ki, A[i][1] - dy * ki]; A[j] = [A[j][0] + dx * kj, A[j][1] + dy * kj];
       moved++;
     }
     return moved;
   };
   solve(1500);
-  for (var round = 0; round < 40; round++) { if (!spread()) break; solve(300); }
+  // then the drawing laid on this first layout: its stations are held where the drawing has them, the others follow,
+  // and none may fall in the sea or right on the coast
+  // The drawing's coast is a chain of sides with fixed directions; only their lengths change. Each station of the
+  // drawing is tied to its nearest side (how far along, how far inland). The lengths are fitted to the layout by least
+  // squares, the tied stations are pulled to their places on the chain, the layout solved again, a few times over; at
+  // the end the tied stations are held exactly there.
+  var sc = refScale(function (id) { return P[ix[id]]; });
+  var nC = COAST.length - 1, CD = [], CN = [], CL = [];
+  for (var c = 0; c < nC; c++) {
+    var cx = COAST[c + 1][0] - COAST[c][0], cy = COAST[c + 1][1] - COAST[c][1], cl = Math.hypot(cx, cy);
+    CD.push([cx / cl, cy / cl]); CN.push([cy / cl, -cx / cl]); CL.push(cl); // CN: towards the land
+  }
+  var tie = {};
+  Object.keys(REF).forEach(function (id) {
+    var p = REF[id], best = null;
+    for (var c = 0; c < nC; c++) {
+      var a = COAST[c], t = Math.max(0, Math.min(1, ((p[0] - a[0]) * CD[c][0] + (p[1] - a[1]) * CD[c][1]) / CL[c]));
+      var q = [a[0] + CD[c][0] * CL[c] * t, a[1] + CD[c][1] * CL[c] * t], d = dist(p, q);
+      if (!best || d < best.d) best = { d: d, k: c, t: t, o: (p[0] - q[0]) * CN[c][0] + (p[1] - q[1]) * CN[c][1] };
+    }
+    if (best.d < 45) tie[id] = best; // only the stations by the sea; the ones inland just stay on land
+  });
+  var chain = function (x) { var V = [[x[0], x[1]]]; for (var c = 0; c < nC; c++) V.push([V[c][0] + x[2 + c] * CD[c][0], V[c][1] + x[2 + c] * CD[c][1]]); return V; };
+  var tied = function (V, x, id) { var b = tie[id], v = V[b.k], l = x[2 + b.k] * b.t, o = Math.max(b.o * sc, 10); return [v[0] + CD[b.k][0] * l + CN[b.k][0] * o, v[1] + CD[b.k][1] * l + CN[b.k][1] * o]; };
+  var fitChain = function () {
+    var m = 2 + nC, floor = {};
+    for (var pass = 0; pass < 8; pass++) {
+      var M = [], rhs = [];
+      for (var r = 0; r < m; r++) { M.push(new Array(m).fill(0)); rhs.push(0); }
+      var add = function (row, val, w) {
+        for (var a = 0; a < m; a++) if (row[a]) { rhs[a] += w * row[a] * val; for (var b = 0; b < m; b++) if (row[b]) M[a][b] += w * row[a] * row[b]; }
+      };
+      Object.keys(tie).forEach(function (id) {
+        var b = tie[id], q = P[ix[id]], o = Math.max(b.o * sc, 10);
+        for (var ax = 0; ax < 2; ax++) {
+          var row = new Array(m).fill(0); row[ax] = 1;
+          for (var c = 0; c < b.k; c++) row[2 + c] = CD[c][ax];
+          row[2 + b.k] += b.t * CD[b.k][ax];
+          add(row, q[ax] - o * CN[b.k][ax], 1);
+        }
+      });
+      for (var c = 0; c < nC; c++) {
+        var r1 = new Array(m).fill(0); r1[2 + c] = 1; add(r1, sc * CL[c], 0.05); // near the drawing's own length
+        if (c + 1 < nC) { var r2 = new Array(m).fill(0); r2[2 + c] = 1 / CL[c]; r2[3 + c] = -1 / CL[c + 1]; add(r2, 0, 20); } // stretched like the next
+        if (floor[c] !== undefined) { var r3 = new Array(m).fill(0); r3[2 + c] = 1; add(r3, floor[c], 1e6); }
+      }
+      for (var col = 0; col < m; col++) { // Gauss–Jordan
+        var piv = col;
+        for (var r = col + 1; r < m; r++) if (Math.abs(M[r][col]) > Math.abs(M[piv][col])) piv = r;
+        var tmp = M[col]; M[col] = M[piv]; M[piv] = tmp; tmp = rhs[col]; rhs[col] = rhs[piv]; rhs[piv] = tmp;
+        for (var r = 0; r < m; r++) {
+          if (r === col || !M[r][col]) continue;
+          var f = M[r][col] / M[col][col];
+          for (var k = col; k < m; k++) M[r][k] -= f * M[col][k];
+          rhs[r] -= f * rhs[col];
+        }
+      }
+      var x = rhs.map(function (v, i) { return v / M[i][i]; }), more = false;
+      for (var c = 0; c < nC; c++) if (x[2 + c] < 0.35 * sc * CL[c] && floor[c] === undefined) { floor[c] = 0.35 * sc * CL[c]; more = true; }
+      if (!more) return x;
+    }
+    return x;
+  };
+  var xC, VC;
+  for (var round0 = 0; round0 < 6; round0++) {
+    xC = fitChain(); VC = chain(xC);
+    nodes.forEach(function (id, i) { if (tie[id]) A[i] = tied(VC, xC, id); });
+    lam.forEach(function (_, i) { if (tie[nodes[i]]) lam[i] = round0 === 5 ? 0 : 1.5; });
+    if (round0 < 5) solve(600);
+  }
+  nodes.forEach(function (id, i) { if (tie[id]) { P[i] = A[i].slice(); hold[i] = true; } });
+  var coast = VC, MARG = 14;
+  var inLand = function (p) { // left of the coast polyline (seen from south-west to north-east), extended at both ends
+    var bi = 0, bd = Infinity, bt = 0;
+    for (var k = 0; k + 1 < coast.length; k++) {
+      var a = coast[k], b = coast[k + 1], vx = b[0] - a[0], vy = b[1] - a[1], L2 = vx * vx + vy * vy;
+      var t = ((p[0] - a[0]) * vx + (p[1] - a[1]) * vy) / L2;
+      if (k > 0) t = Math.max(0, t);
+      if (k < coast.length - 2) t = Math.min(1, t);
+      var d = Math.hypot(p[0] - a[0] - vx * t, p[1] - a[1] - vy * t);
+      if (d < bd - 1e-9) { bd = d; bi = k; bt = t; }
+    }
+    var a2 = coast[bi], b2 = coast[bi + 1], ux = b2[0] - a2[0], uy = b2[1] - a2[1], ul = Math.hypot(ux, uy);
+    var q = [a2[0] + ux * bt, a2[1] + uy * bt], n = [uy / ul, -ux / ul]; // n: towards the land
+    var side = (p[0] - q[0]) * n[0] + (p[1] - q[1]) * n[1];
+    // at a corner the nearest point is the vertex: the side is the one of the bisector there
+    if (bt <= 0 || bt >= 1) {
+      var v = bt <= 0 ? bi : bi + 1, pa = coast[v - 1], pb = coast[v + 1], c = coast[v];
+      if (pa && pb) {
+        var n1 = [c[1] - pa[1], -(c[0] - pa[0])], n2 = [pb[1] - c[1], -(pb[0] - c[0])], l1 = Math.hypot(n1[0], n1[1]), l2 = Math.hypot(n2[0], n2[1]);
+        n = [n1[0] / l1 + n2[0] / l2, n1[1] / l1 + n2[1] / l2]; var ln = Math.hypot(n[0], n[1]) || 1; n = [n[0] / ln, n[1] / ln];
+        side = (p[0] - q[0]) * n[0] + (p[1] - q[1]) * n[1];
+      }
+    }
+    return { side: side, q: q, n: n };
+  };
+  var ashore = function () {
+    var moved = 0;
+    nodes.forEach(function (id, i) {
+      if (hold[i]) return;
+      var r = inLand(P[i]);
+      if (r.side >= MARG) return;
+      P[i] = [r.q[0] + r.n[0] * MARG, r.q[1] + r.n[1] * MARG]; A[i] = P[i].slice();
+      moved++;
+    });
+    return moved;
+  };
+  solve(1500); ashore();
+  for (var round = 0; round < 40; round++) { var m1 = spread() + ashore(); if (!m1) break; solve(300); ashore(); }
   var pos = {}, taken = {};
   nodes.forEach(function (id, i) {
     var p = snap(P[i]);
@@ -213,120 +373,22 @@ window.makeSchema = function (B, R, proj) {
     paths[s.id] = out.length ? out : [pos[s.stations[0]], pos[s.stations[s.stations.length - 1]]];
   });
 
-  // ---------- outline ----------
-  var parse = function (d) {
-    var rings = [];
-    d.split('M').forEach(function (part) {
-      if (!part.trim()) return;
-      var closed = /Z\s*$/.test(part);
-      var pts = part.replace(/Z\s*$/, '').split('L').map(function (xy) { var v = xy.trim().split(/\s+/).map(Number); return [v[0], v[1]]; });
-      rings.push({ pts: pts, closed: closed });
-    });
-    return rings;
-  };
   // ---------- the outline ----------
-  // Catalonia's real outline, carried into the diagram like the stations around it (the shift field), then simplified
-  // to a few dozen points. Where a station of Catalonia would be outside or too close to the edge, the nearest side is
-  // pushed out. The land borders are drawn dashed; the sea lies beyond the coast.
-  var realRings = parse(B.land).map(function (r) { return r.pts; });
-  var inside = function (p, rings) {
-    var c = false;
-    rings.forEach(function (r) {
-      for (var i = 0, j = r.length - 1; i < r.length; j = i++) {
-        if ((r[i][1] > p[1]) !== (r[j][1] > p[1]) && p[0] < ((r[j][0] - r[i][0]) * (p[1] - r[i][1])) / (r[j][1] - r[i][1]) + r[i][0]) c = !c;
-      }
-    });
-    return c;
-  };
-  var home = Object.keys(pos).filter(function (id) { return inside(proj(stn[id].lat, stn[id].lon), realRings); }).map(function (id) { return pos[id]; });
-  var borderLines = parse(B.border).map(function (r) { return r.pts; });
-  var main = realRings.reduce(function (a, r) { return r.length > a.length ? r : a; }, []);
-  var pts = main.map(function (p) {
-    var onBorder = borderLines.some(function (l) { return polyDist(p, l) < 2.5; });
-    return { p: field(warp(p)), b: onBorder };
-  });
-  // simplify the closed ring: Douglas–Peucker on its two halves (split at the point farthest from the first)
-  var far = 0, fd = 0;
-  pts.forEach(function (q, k) { var dd = dist(q.p, pts[0].p); if (dd > fd) { fd = dd; far = k; } });
-  var TOLO = 9;
-  var half = function (a, b) { var seg = pts.slice(a, b + 1), keep = dpKeep(seg.map(function (q) { return q.p; }), TOLO); return seg.filter(function (_, k) { return keep[k]; }); };
-  var ring = half(0, far).concat(half(far, pts.length - 1).slice(1, -1)).map(function (q) { return { p: q.p.slice(), b: q.b }; });
-  // stations of Catalonia at least EDGE inside: the outline swells out around them, the vertices near a station moving
-  // out along their normal, less the farther they are (a smooth bump, not a spike)
-  var EDGE = 7, REACH = 45;
-  var poly = function () { return ring.map(function (q) { return q.p; }); };
-  // a bump of the outline around p: vertices within REACH move along their outward normal by up to amt (in if negative)
-  var bump = function (p, amt, onlyCoast) {
-    var P2 = poly(), n2 = P2.length;
-    P2.forEach(function (v, k) {
-      var d = dist(v, p);
-      if (d > REACH || (onlyCoast && ring[k].b)) return;
-      var a2 = P2[(k + n2 - 1) % n2], b2 = P2[(k + 1) % n2], tx = b2[0] - a2[0], ty = b2[1] - a2[1], L = Math.hypot(tx, ty) || 1;
-      var nv = [ty / L, -tx / L];
-      if (inside([v[0] + nv[0] * 0.5, v[1] + nv[1] * 0.5], [P2])) nv = [-nv[0], -nv[1]]; // out
-      var w = Math.pow(1 - d / REACH, 2);
-      ring[k].p = [v[0] + nv[0] * amt * w, v[1] + nv[1] * amt * w];
-    });
-  };
-  var gapTo = function (p) { var P2 = poly(), bd = Infinity; for (var k = 0; k < P2.length; k++) bd = Math.min(bd, segDist(p, P2[k], P2[(k + 1) % P2.length])); return bd; };
-  // the coast comes in to the stations that are by the sea in reality (within ~1.7 km of it, away from the borders)
-  var shore = Object.keys(pos).filter(function (id) {
-    var g = proj(stn[id].lat, stn[id].lon);
-    if (!inside(g, realRings)) return false;
-    var dc = Math.min.apply(null, realRings.map(function (r) { return polyDist(g, r.concat([r[0]])); }));
-    var db = Math.min.apply(null, borderLines.map(function (r) { return polyDist(g, r); }).concat([Infinity]));
-    return dc < 5 && db > 12;
-  }).map(function (id) { return pos[id]; });
-  for (var round1 = 0; round1 < 8; round1++) {
-    shore.forEach(function (p) {
-      var g2 = gapTo(p);
-      if (inside(p, [poly()]) && g2 > EDGE + 3) bump(p, -Math.min(10, (g2 - EDGE - 2) * 0.6), true);
-    });
-  }
-  for (var round2 = 0; round2 < 40; round2++) {
-    var moved2 = false;
-    home.forEach(function (p) {
-      var P2 = poly(), n2 = P2.length, bd = Infinity;
-      for (var k = 0; k < n2; k++) bd = Math.min(bd, segDist(p, P2[k], P2[(k + 1) % n2]));
-      var isIn = inside(p, [P2]);
-      if (isIn && bd >= EDGE - 0.5) return;
-      var need = Math.min(12, isIn ? EDGE - bd : EDGE + bd);
-      P2.forEach(function (v, k) {
-        var d = dist(v, p);
-        if (d > REACH) return;
-        var a2 = P2[(k + n2 - 1) % n2], b2 = P2[(k + 1) % n2], tx = b2[0] - a2[0], ty = b2[1] - a2[1], L = Math.hypot(tx, ty) || 1;
-        var nv = [ty / L, -tx / L];
-        if (inside([v[0] + nv[0] * 0.5, v[1] + nv[1] * 0.5], [P2])) nv = [-nv[0], -nv[1]]; // out
-        var w = Math.pow(1 - d / REACH, 2);
-        ring[k].p = [v[0] + nv[0] * need * w * 1.2, v[1] + nv[1] * need * w * 1.2];
-      });
-      moved2 = true;
-    });
-    if (!moved2) break;
-  }
-  var flags = ring.map(function (q) { return q.b; });
-  ring = poly();
+  // the coast of the drawing, laid on the final layout like its stations; beyond its ends it runs on out of sight, and
+  // the land reaches to the edges of the view (no land borders)
+  var BIG = 6000, c0 = coast[0], c1 = coast[1], cz = coast[coast.length - 1], l0 = dist(c0, c1);
+  var start = [c0[0] - (BIG * (c1[0] - c0[0])) / l0, c0[1] - (BIG * (c1[1] - c0[1])) / l0], end = [cz[0], cz[1] - BIG];
   var toD2 = function (ps) { return 'M' + ps.map(function (p) { return p[0].toFixed(1) + ' ' + p[1].toFixed(1); }).join('L'); };
-  var land = toD2(ring) + 'Z';
-  // a side is land border when both its ends lie on the real one; the coast is the longest run of the other sides
-  var n0 = ring.length, isB = ring.map(function (_, k) { return flags[k] && flags[(k + 1) % n0]; });
+  var land = toD2([start].concat(coast, [end, [-BIG, -BIG], [-BIG, BIG]])) + 'Z';
+  var sea = toD2([start].concat(coast, [end, [BIG, -BIG], [BIG, BIG], [-BIG, BIG]])) + 'Z';
   var border = '';
-  for (var k = 0; k < n0; k++) if (isB[k]) border += toD2([ring[k], ring[(k + 1) % n0]]);
-  var run = [], bestRun = [];
-  for (var k2 = 0; k2 < 2 * n0; k2++) {
-    if (!isB[k2 % n0]) { run.push(k2 % n0); if (run.length > bestRun.length && run.length <= n0) bestRun = run.slice(); } else run = [];
-  }
-  var coast = bestRun.map(function (k) { return ring[k]; }).concat(bestRun.length ? [ring[(bestRun[bestRun.length - 1] + 1) % n0]] : []);
-  if (coast.length && coast[0][1] > coast[coast.length - 1][1]) coast.reverse(); // north to south
-  var BIG = 6000, cs = coast[0], ce = coast[coast.length - 1];
-  var sea = toD2(coast.concat([[ce[0] - 200, ce[1] + 60], [ce[0] - 200, ce[1] + BIG], [cs[0] + BIG, ce[1] + BIG], [cs[0] + BIG, cs[1] - BIG], [cs[0] + 20, cs[1] - BIG]])) + 'Z';
 
   // ---------- frame ----------
   var minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
   var grow = function (p) { minX = Math.min(minX, p[0]); minY = Math.min(minY, p[1]); maxX = Math.max(maxX, p[0]); maxY = Math.max(maxY, p[1]); };
 
   Object.keys(pos).forEach(function (id) { grow(pos[id]); });
-  ring.forEach(grow); // the whole outline is in the frame
+  coast.forEach(grow); // the whole coast is in the frame
   minX -= 70; maxX += 80; minY -= 14; maxY += 12; // room for the names on both sides
   return { pos: pos, paths: paths, land: land, border: border, sea: sea, box: { x: minX, y: minY, w: maxX - minX, h: maxY - minY } };
 };
