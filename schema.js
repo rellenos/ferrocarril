@@ -329,42 +329,111 @@ window.makeSchema = function (B, R, proj) {
     taken[p[0] + ',' + p[1]] = 1;
     pos[id] = p;
   });
+  // turns: every waypoint with the two next to it along a section; pairs: waypoints next to each other
+  var trip, tripsAt, pairs, endsAt;
+  var seqOf = function (s) {
+    var seq = [];
+    stops[s.id].forEach(function (st) { if (st.own && fixed[st.id] && seq[seq.length - 1] !== ix[st.id]) seq.push(ix[st.id]); });
+    return seq;
+  };
+  var linkUp = function () {
+    trip = []; tripsAt = nodes.map(function () { return []; }); pairs = []; endsAt = nodes.map(function () { return 0; });
+    var seen2 = {};
+    secs.forEach(function (s) {
+      var seq = seqOf(s);
+      if (seq.length) { endsAt[seq[0]]++; endsAt[seq[seq.length - 1]]++; }
+      for (var k = 1; k < seq.length; k++) {
+        var pk = Math.min(seq[k - 1], seq[k]) + '-' + Math.max(seq[k - 1], seq[k]);
+        if (!seen2[pk]) { seen2[pk] = 1; pairs.push([seq[k - 1], seq[k]]); }
+        if (k + 1 < seq.length) { var t3 = [seq[k - 1], seq[k], seq[k + 1]]; trip.push(t3); tripsAt[seq[k]].push(t3); }
+      }
+    });
+  };
+  linkUp();
+  var cosAt = function (t3) {
+    var a = pos[nodes[t3[0]]], w = pos[nodes[t3[1]]], b = pos[nodes[t3[2]]];
+    var ux = w[0] - a[0], uy = w[1] - a[1], vx = b[0] - w[0], vy = b[1] - w[1], lu = Math.hypot(ux, uy), lv = Math.hypot(vx, vy);
+    return lu && lv ? (ux * vx + uy * vy) / lu / lv : 1;
+  };
+  var worstNear = function (i) { // the sharpest turn at i and at the waypoints next to it
+    var m = 1, around = [i];
+    tripsAt[i].forEach(function (t3) { around.push(t3[0], t3[2]); });
+    around.forEach(function (j) { tripsAt[j].forEach(function (t3) { m = Math.min(m, cosAt(t3)); }); });
+    return m;
+  };
+  var tryMove = function (i, q, better) { // move waypoint i to q if the turns around it get better (or no worse)
+    var key = q[0] + ',' + q[1], p = pos[nodes[i]];
+    if (taken[key] || inLand(q).side < MARG * 0.5) return false;
+    for (var j = 0; j < nodes.length; j++) if (j !== i && pos[nodes[j]] && dist(pos[nodes[j]], q) < 14 && dist(pos[nodes[j]], p) >= 14) return false; // not onto another
+    var before = worstNear(i);
+    pos[nodes[i]] = q;
+    var after = worstNear(i);
+    if (better ? after <= before + 1e-9 : after < Math.min(before, -0.05) - 1e-9) { pos[nodes[i]] = p; return false; }
+    delete taken[p[0] + ',' + p[1]]; taken[key] = 1;
+    return true;
+  };
+  // a waypoint kept only for the shape of the line(s) through it (no junction, no line ends there, not by the sea) is
+  // let go, becoming an ordinary stop along the line, when the line turns back at it or next to it, or it ends up right
+  // next to another waypoint
+  for (var pass1 = 0; pass1 < 6; pass1++) {
+    var dropped = 0;
+    trip.forEach(function (t3) {
+      var i = t3[1], id = nodes[i];
+      if (!fixed[id] || endsAt[i] || hold[i] || REF[id] || !fixed[nodes[t3[0]]] || !fixed[nodes[t3[2]]]) return;
+      var pk = function (t) { return Math.min(t[0], t[2]) + '-' + Math.max(t[0], t[2]); };
+      if (tripsAt[i].some(function (t) { return pk(t) !== pk(t3); })) return; // the lines through it go different ways
+      var w = pos[id];
+      var sharpNext = [t3[0], t3[2]].some(function (j) { return tripsAt[j].some(function (t) { return cosAt(t) <= -0.3; }); });
+      if (cosAt(t3) > -0.3 && !sharpNext && Math.min(dist(w, pos[nodes[t3[0]]]), dist(w, pos[nodes[t3[2]]])) >= 16) return;
+      delete fixed[id]; delete taken[w[0] + ',' + w[1]]; delete pos[id];
+      dropped++;
+    });
+    if (!dropped) break;
+    linkUp();
+  }
+  // No line may turn back on itself (a turn sharper than 90°): such a waypoint is moved to the corner between its
+  // neighbours, if that is free and makes it better
+  for (var pass0 = 0; pass0 < 4; pass0++) {
+    trip.forEach(function (t3) {
+      if (cosAt(t3) > -0.3 || hold[t3[1]]) return;
+      var a = pos[nodes[t3[0]]], b = pos[nodes[t3[2]]], w = pos[nodes[t3[1]]];
+      [[b[0], a[1]], [a[0], b[1]]].sort(function (m, n) { return dist(m, w) - dist(n, w); })
+        .some(function (q) { return tryMove(t3[1], q, true); });
+    });
+  }
   // straighten: an edge that is nearly at 0/45/90° is made exactly so by moving one end a little (the one with fewer
   // edges, not one tied to the coast), so the lines run straight instead of with small jogs. A few passes.
   var nDeg = nodes.map(function () { return 0; });
-  edges.forEach(function (e) { nDeg[e.a]++; nDeg[e.b]++; });
+  pairs.forEach(function (e) { nDeg[e[0]]++; nDeg[e[1]]++; });
   var JOG = 14;
   for (var pass = 0; pass < 8; pass++) {
     var straightened = 0;
-    edges.forEach(function (e) {
-      var pa = pos[nodes[e.a]], pb = pos[nodes[e.b]], dx = pb[0] - pa[0], dy = pb[1] - pa[1], ax = Math.abs(dx), ay = Math.abs(dy);
+    pairs.forEach(function (e) {
+      var pa = pos[nodes[e[0]]], pb = pos[nodes[e[1]]], dx = pb[0] - pa[0], dy = pb[1] - pa[1], ax = Math.abs(dx), ay = Math.abs(dy);
       if (!ax || !ay || ax === ay) return; // already straight
       var sx = Math.sign(dx), sy = Math.sign(dy);
       // moves of b that make it straight: level, plumb, or onto the diagonal (either way)
       var cands = [[0, -dy], [-dx, 0], [0, sy * (ax - ay)], [sx * (ay - ax), 0]].filter(function (m) { return Math.hypot(m[0], m[1]) <= JOG; });
       if (!cands.length) return;
       cands.sort(function (m, n) { return Math.hypot(m[0], m[1]) - Math.hypot(n[0], n[1]); });
-      var mv = cands[0], ia = e.a, ib = e.b;
+      var mv = cands[0], ia = e[0], ib = e[1];
       // which end moves: not a tied one, then the one with fewer edges
       var moveB = hold[ib] !== hold[ia] ? !hold[ib] : nDeg[ib] <= nDeg[ia];
       if (hold[ia] && hold[ib]) return;
-      var who = moveB ? ib : ia, d = moveB ? mv : [-mv[0], -mv[1]], p = pos[nodes[who]], q = [p[0] + d[0], p[1] + d[1]];
-      if (taken[q[0] + ',' + q[1]]) return;
-      if (inLand(q).side < MARG * 0.5) return; // not into the sea
-      delete taken[p[0] + ',' + p[1]]; taken[q[0] + ',' + q[1]] = 1;
-      pos[nodes[who]] = q;
-      straightened++;
+      var who = moveB ? ib : ia, d = moveB ? mv : [-mv[0], -mv[1]], p = pos[nodes[who]];
+      if (tryMove(who, [p[0] + d[0], p[1] + d[1]], false)) straightened++; // not into the sea, no new sharp turn
     });
     if (!straightened) break;
   }
 
   // any real point → the diagram: scaled real place plus the shift of the waypoints around it (inverse distance)
-  var shift = nodes.map(function (id) { return [pos[id][0] - geo[id][0] * S, pos[id][1] - geo[id][1] * S]; });
+  var live = nodes.filter(function (id) { return pos[id]; });
+  var shift = live.map(function (id) { return [pos[id][0] - geo[id][0] * S, pos[id][1] - geo[id][1] * S]; });
   var field = function (g) {
     var q = [g[0] * S, g[1] * S], sx = 0, sy = 0, sw = 0;
-    for (var i = 0; i < nodes.length; i++) {
-      var d2 = Math.pow(geo[nodes[i]][0] - g[0], 2) + Math.pow(geo[nodes[i]][1] - g[1], 2);
-      if (d2 < 1e-6) return pos[nodes[i]].slice();
+    for (var i = 0; i < live.length; i++) {
+      var d2 = Math.pow(geo[live[i]][0] - g[0], 2) + Math.pow(geo[live[i]][1] - g[1], 2);
+      if (d2 < 1e-6) return pos[live[i]].slice();
       var w = 1 / (d2 * d2);
       sx += shift[i][0] * w; sy += shift[i][1] * w; sw += w;
     }
